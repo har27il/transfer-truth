@@ -124,7 +124,7 @@ deal_id,player,from_club,to_club,window,outcome,fee_eur_actual,outcome_date,outc
 151,Karl Darlow,Leeds United,Manchester United,2026-summer,completed,,2026-07-14,https://en.wikipedia.org/wiki/Karl_Darlow,YES,"[auto] player joined Manchester United - the rumoured destination | On 14 July 2026, Darlow signed for Manchester United on a free transfer, signing a two-year contract."
 152,Oscar Mingueza,Celta Vigo,Crystal Palace,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 154,Randal Kolo Muani,,Tottenham Hotspur,2026-summer,completed,,2026-07-10,https://en.wikipedia.org/wiki/Randal_Kolo_Muani,auto,"[auto] player joined Tottenham Hotspur - the rumoured destination | On 1 September 2025, Kolo Muani joined Tottenham Hotspur on loan for the rest of the season."
-157,Topi Keskinen,Aberdeen,Odense,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
+157,Topi Keskinen,Aberdeen,Odense,2026-summer,collapsed,,2026-12-01,https://en.wikipedia.org/wiki/Topi_Keskinen,auto,"[auto] player joined Odense Boldklub, not Odense - rumour did not happen | In 2026 he joined Danish team OB on a 5-year contract."
 158,Cammy Devlin,Heart of Midlothian,Rangers,2026-summer,completed,,2026-07-11,https://en.wikipedia.org/wiki/Cammy_Devlin,YES,"[auto] player joined Rangers - the rumoured destination | On 11 July 2026, Devlin signed for Rangers on a two-year deal, with the option of a further year."
 159,Tom Lockyer,,Melbourne Victory,2026-summer,completed,,2026-07-12,https://en.wikipedia.org/wiki/Tom_Lockyer,YES,"[auto] player joined Melbourne Victory - the rumoured destination | On 11 July 2026, he joined A-League Men side Melbourne Victory ahead of the 2026–27 season."
 160,Alejandro Garnacho,Chelsea,Aston Villa,2026-summer,completed,,2026-07-23,https://en.wikipedia.org/wiki/Alejandro_Garnacho,YES,"[auto] player left Chelsea, joined Aston Villa (no destination was rumoured) | On 23 July 2026, Garnacho signed for fellow Premier League club Aston Villa on a season-long loan, with an obligation to buy if certain undisclosed conditions were met."
@@ -439,5 +439,5 @@ deal_id,player,from_club,to_club,window,outcome,fee_eur_actual,outcome_date,outc
 491,Armstrong,,Rangers,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 492,Cifuentes,Rangers,,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 493,Ivan Toney,Al-Ahli,Manchester United,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
-494,Zidane Iqbal,Manchester United,Dundee United,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
+494,Zidane Iqbal,Manchester United,Dundee United,2026-summer,completed,,2026-12-01,https://en.wikipedia.org/wiki/Zidane_Iqbal,auto,"[auto] player joined Dundee United - the rumoured destination | He signed for Utrecht in 2023, and moved to Dundee United in 2026."
 495,Antonio Nusa,RB Leipzig,,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional

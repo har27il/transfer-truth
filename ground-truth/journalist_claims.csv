@@ -1006,3 +1006,4 @@ claim_id,deal_id,source_name,platform,claim_date,stage,source_url,raw_quote,veri
 1056,494,BBC Sport,rss,2026-11-22,official,https://www.bbc.co.uk/sport/football/articles/cwj05z6npze4o?at_medium=RSS&at_campaign=rss,'Rolls-Royce' Iqbal's 'dream' journey from Old Trafford to Tannadice,auto
 1057,495,BBC Sport,rss,2026-11-23,interest,https://www.bbc.co.uk/sport/football/articles/cm8x0grpder5o?at_medium=RSS&at_campaign=rss,Arsenal and PSG keen on Nusa - Tuesday's gossip,auto
 1058,442,BBC Sport,rss,2026-11-29,interest,https://www.bbc.co.uk/sport/football/articles/ck5y1vne89pro?at_medium=RSS&at_campaign=rss,Richarlison on Man Utd's radar for January - Monday's gossip,auto
+1059,442,BBC Sport,rss,2026-11-30,rumour_link,https://www.bbc.co.uk/sport/football/articles/crwy45v0x139o?at_medium=RSS&at_campaign=rss,Palace & Sunderland eye Richarlison - Tuesday's gossip,auto
