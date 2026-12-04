@@ -1007,3 +1007,4 @@ claim_id,deal_id,source_name,platform,claim_date,stage,source_url,raw_quote,veri
 1057,495,BBC Sport,rss,2026-11-23,interest,https://www.bbc.co.uk/sport/football/articles/cm8x0grpder5o?at_medium=RSS&at_campaign=rss,Arsenal and PSG keen on Nusa - Tuesday's gossip,auto
 1058,442,BBC Sport,rss,2026-11-29,interest,https://www.bbc.co.uk/sport/football/articles/ck5y1vne89pro?at_medium=RSS&at_campaign=rss,Richarlison on Man Utd's radar for January - Monday's gossip,auto
 1059,442,BBC Sport,rss,2026-11-30,rumour_link,https://www.bbc.co.uk/sport/football/articles/crwy45v0x139o?at_medium=RSS&at_campaign=rss,Palace & Sunderland eye Richarlison - Tuesday's gossip,auto
+1060,143,BBC Sport,rss,2026-12-03,denied,https://www.bbc.co.uk/sport/football/articles/cxyvdgzmdyn3o?at_medium=RSS&at_campaign=rss,"Duran going nowhere, says Celtic's O'Neill - gossip",auto
