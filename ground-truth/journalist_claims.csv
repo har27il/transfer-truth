@@ -1010,3 +1010,5 @@ claim_id,deal_id,source_name,platform,claim_date,stage,source_url,raw_quote,veri
 1060,143,BBC Sport,rss,2026-12-03,denied,https://www.bbc.co.uk/sport/football/articles/cxyvdgzmdyn3o?at_medium=RSS&at_campaign=rss,"Duran going nowhere, says Celtic's O'Neill - gossip",auto
 1061,496,Sky Sports,rss,2026-12-06,rumour_link,https://www.skysports.com/football/news/12691/13620661/xxxx-paper-talk,Papers: Foden could leave Man City in January,auto
 1062,497,BBC Sport,rss,2026-12-07,interest,https://www.bbc.co.uk/sport/football/articles/cm8945q31ed1o?at_medium=RSS&at_campaign=rss,Haaland wants to join Barcelona - Tuesday's gossip,auto
+1063,214,Sky Sports,rss,2026-12-10,denied,https://www.skysports.com/football/news/12691/13622323/will-lankshear-transfer-news-middlesbrough-insist-striker-not-for-sale-amid-interest-from-everton-and-newcastle,"Boro insist Lankshear not for sale amid Newcastle, Everton interest",auto
+1064,241,BBC Sport,rss,2026-12-09,denied,https://www.bbc.co.uk/sport/football/articles/c6d91pw87nq8o?at_medium=RSS&at_campaign=rss,Arsenal end pursuit of Vinicius Jr - Thursday gossip,auto
