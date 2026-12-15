@@ -386,7 +386,7 @@ deal_id,player,from_club,to_club,window,outcome,fee_eur_actual,outcome_date,outc
 438,Nathan Patterson,Everton,Torino,2026-summer,completed,,2026-09-02,https://en.wikipedia.org/wiki/Nathan_Patterson,auto,"[auto] player joined Torino - the rumoured destination | On 1 September 2026, Patterson signed a three-year contract with Serie A side Torino."
 439,Robert Sanchez,Chelsea,Como,2026-summer,completed,,2026-09-02,https://en.wikipedia.org/wiki/Robert_Sanchez,auto,"[auto] player joined Como - the rumoured destination | In August 2026, Chelsea accepted a transfer bid from Italian club Como for Sánchez, and he signed a season-long loan deal with Como on 1 September 2026."
 440,Zian Flemming,Burnley,Ipswich,2026-summer,collapsed,,2026-09-02,https://en.wikipedia.org/wiki/Zian_Flemming,auto,"[auto] player joined Ipswich Town, not Ipswich - rumour did not happen | On 1 September 2026, Flemming was transferred to Ipswich Town for £20 million."
-441,Sam Johnstone,Wolverhampton Wanderers,Celtic,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
+441,Sam Johnstone,Wolverhampton Wanderers,Celtic,2026-summer,collapsed,,2026-12-15,https://en.wikipedia.org/wiki/Sam_Johnstone,auto,"[auto] player joined Celtic F.C., not Celtic - rumour did not happen | On 2nd September 2026 Johnstone joined Celtic F.C on a season long loan deal"
 442,Richarlison,Tottenham Hotspur,Trabzonspor,2026-summer,collapsed,,2026-09-04,https://en.wikipedia.org/wiki/Richarlison,auto,"[auto] window closed; player stayed at Tottenham Hotspur - move to Trabzonspor did not happen | On 22 August 2026, Richarlison made his season debut, starting in a 3–0 away defeat to Brentford."
 443,Thelo Aasgaard,Rangers,Anderlecht,2026-summer,completed,,2026-09-03,https://en.wikipedia.org/wiki/Thelo_Aasgaard,auto,"[auto] player joined Anderlecht - the rumoured destination | On 2 September 2026, Aasgaard signed for Belgian club Anderlecht on loan with an option to buy."
 444,Georginio Wijnaldum,,Chelsea,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
@@ -409,7 +409,7 @@ deal_id,player,from_club,to_club,window,outcome,fee_eur_actual,outcome_date,outc
 461,Robbie Savage,Forest Green Rovers,Peterborough United,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 462,Chris Smalling,Manchester United,Porto,2026-summer,completed,,2026-11-12,https://en.wikipedia.org/wiki/Chris_Smalling,auto,"[auto] player joined Porto - the rumoured destination | On 30 September 2026, Smalling signed for Porto on a free transfer, on a deal until the end of the Primeira Liga season with the option of another season."
 463,Kevin Schade,,Liverpool,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
-464,Nusa,,Arsenal,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
+464,Antonio Nusa,RB Leipzig,Arsenal,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 465,Carla Ward,Republic of Ireland,Aston Villa,2026-summer,collapsed,,2026-10-15,https://en.wikipedia.org/wiki/Carla_Ward,auto,"[auto] window closed; player stayed at Republic of Ireland - move to Aston Villa did not happen | Under Ward, Ireland won five and lost only once in their 2025 UEFA Women's Nations League group, guiding them to promotion to the top division via a 5-4 aggregate play-off win over Belgium."
 466,David Silva,,Sha Tin,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 467,Lawrence Shankland,,Rangers,2026-summer,collapsed,,2026-10-08,https://en.wikipedia.org/wiki/Lawrence_Shankland,auto,"[auto] window closed; player stayed at  - move to Rangers did not happen | In July 2025, Shankland signed a new three-year contract with the club."
@@ -424,7 +424,7 @@ deal_id,player,from_club,to_club,window,outcome,fee_eur_actual,outcome_date,outc
 476,Yasin Ayari,Brighton & Hove Albion,Chelsea,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 477,Eddie Howe,,Manchester United,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 478,Ethan Hamilton,Dundee,Aberdeen,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
-479,Alejandro Balde,Barcelona,Manchester United,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
+479,Alejandro Balde,Barcelona,Manchester United,2026-summer,collapsed,,2026-12-15,https://en.wikipedia.org/wiki/Alejandro_Balde,auto,"[auto] window closed; player stayed at Barcelona - move to Manchester United did not happen | Ahead of the 2026–27 season, Balde was linked with a departure from Barcelona during the summer transfer window, with the club reportedly open to a sale while the player opted to remain and compete for his place under manager Hansi Flick. Despite remaining at the club, Balde saw a significant reduct"
 480,Billy Sharp,,AFC Rushden & Diamonds,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 481,Lisandro Martinez,Manchester United,,2026-summer,collapsed,,2026-11-16,https://en.wikipedia.org/wiki/Lisandro_Martinez,auto,"[auto] window closed; player stayed at Manchester United - move to  did not happen | On 13 April 2026, Martinez received a straight red card for pulling the hair of Dominic Calvert-Lewin in their 2–1 home defeat to Leeds United and was suspended for three games. On 31 October 2026, Martinez gave away a penalty and got a red card after receiving his second booking for a foul on Wesle"
 482,Ait-Nouri,Manchester City,Manchester United,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
@@ -440,6 +440,6 @@ deal_id,player,from_club,to_club,window,outcome,fee_eur_actual,outcome_date,outc
 492,Cifuentes,Rangers,,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 493,Ivan Toney,Al-Ahli,Manchester United,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 494,Zidane Iqbal,Manchester United,Dundee United,2026-summer,completed,,2026-12-01,https://en.wikipedia.org/wiki/Zidane_Iqbal,auto,"[auto] player joined Dundee United - the rumoured destination | He signed for Utrecht in 2023, and moved to Dundee United in 2026."
-495,Antonio Nusa,RB Leipzig,Chelsea,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
+495,Antonio Nusa,RB Leipzig,Arsenal,2026-summer,collapsed,,2026-12-15,https://en.wikipedia.org/wiki/Antonio_Nusa,auto,"[auto] window closed; player stayed at RB Leipzig - move to Arsenal did not happen | Under new manager Martín Demichelis, Nusa became a prominent figure in Leipzig's attack during the 2026–27 season."
 496,Phil Foden,Manchester City,,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 497,Erling Haaland,,Barcelona,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
