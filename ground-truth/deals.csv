@@ -443,3 +443,5 @@ deal_id,player,from_club,to_club,window,outcome,fee_eur_actual,outcome_date,outc
 495,Antonio Nusa,RB Leipzig,Arsenal,2026-summer,collapsed,,2026-12-15,https://en.wikipedia.org/wiki/Antonio_Nusa,auto,"[auto] window closed; player stayed at RB Leipzig - move to Arsenal did not happen | Under new manager Martín Demichelis, Nusa became a prominent figure in Leipzig's attack during the 2026–27 season."
 496,Phil Foden,Manchester City,,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 497,Erling Haaland,,Barcelona,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
+498,Benjamin Tahirovic,,Genk,2026-summer,completed,,2026-12-17,https://en.wikipedia.org/wiki/Benjamin_Tahirovic,auto,"[auto] player joined Genk - the rumoured destination | In August 2026, he was sent on a season-long loan to Belgian outfit Genk."
+499,Nico Schlotterbeck,Borussia Dortmund,Manchester United,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
