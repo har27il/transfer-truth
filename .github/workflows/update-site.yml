@@ -200,13 +200,16 @@ jobs:
           python site/build_feed.py
           # web/ is what Cloudflare serves; docs/ stays the GitHub Pages copy until the move is done.
           cp docs/index.html docs/feed.html web/
+          # Data for the new design (web/data.js). Nothing shows it yet, so a fault here warns and never
+          # stops the live pages. A failed build leaves the last good file in place.
+          python site/build_data.py || echo "::warning::web/data.js was not rebuilt; the last good file stays."
 
       # Defense in depth: fail loudly if anything resembling a NIM or LangSmith
       # key ever lands in a tracked file. (.github excluded so this guard can't
       # match itself.)
       - name: Guard - no leaked secrets in tracked files
         run: |
-          if git grep -nI -E '(nvapi-[A-Za-z0-9_-]{10,}|lsv2_pt_[A-Za-z0-9_-]{10,})' -- . ':!.github'; then
+          if git grep -nI --untracked -E '(nvapi-[A-Za-z0-9_-]{10,}|lsv2_pt_[A-Za-z0-9_-]{10,})' -- . ':!.github'; then
             echo "::error::Possible API key found in a tracked file"; exit 1
           fi
 

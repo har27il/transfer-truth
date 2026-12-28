@@ -543,10 +543,11 @@ def _ledger_rows(path=DEALS):
         return []
 
 
-def main():
-    reliability, _ = meter.load_reliability()
-    conn = store.connect()
-    today = date.today()
+def load_live(conn, today):
+    """(rows, done_rows): every live deal's meter after all the feed's
+    filters, plus the settled deals for the rail. Shared with site/build_data.py so the two
+    can never disagree about what is live. rows is None when the store holds nothing to show
+    (the caller decides what an empty store means; the feed falls back to its demo)."""
     # ONE alias map, shared by both sides of the resolved-deal join below. Building it
     # twice would risk two different maps and a settled deal rendering as a live rumour.
     alias = cluster.alias_map_for(conn)
@@ -561,24 +562,31 @@ def main():
     # here even though bridge keeps him out of deals.csv. Drop denylisted names so the
     # feed and the deal ledger agree.
     rows = [m for m in rows if not is_known_non_player(m.get("player"))]
-    is_demo = not rows
-    if is_demo:
-        rows = _demo_meters()
+    if not rows:
+        return None, []
 
     # Pull settled deals out of the live feed (they live in the rail's Done section instead).
     rail_window = active_window(today) or ACTIVE_WINDOW
-    resolved_keys, done_rows = (set(), []) if is_demo else load_resolved(DEALS, window=rail_window, alias=alias)
-    if not is_demo:   # a deal settled in the OTHER live window leaves the feed too
-        for w in settled_windows(today) - {rail_window}:
-            resolved_keys |= load_resolved(DEALS, window=w, alias=alias)[0]
-    if resolved_keys:
-        rows = [m for m in rows if m.get("deal_key") not in resolved_keys]
+    resolved_keys, done_rows = load_resolved(DEALS, window=rail_window, alias=alias)
+    for w in settled_windows(today) - {rail_window}:   # settled in the OTHER live window: leaves too
+        resolved_keys |= load_resolved(DEALS, window=w, alias=alias)[0]
+    rows = [m for m in rows if m.get("deal_key") not in resolved_keys]
 
     # Sanity check: reporting that contradicts a player's VERIFIED current club (deals.csv
     # YES completions) with no fresh, consistent source is held "under review" in the
     # cooling tail instead of being published as live. Display-only: nothing is written.
-    if not is_demo:
-        flag_for_review(rows, retro.verified_current_clubs(_ledger_rows(DEALS)), today, texts)
+    flag_for_review(rows, retro.verified_current_clubs(_ledger_rows(DEALS)), today, texts)
+    return rows, done_rows
+
+
+def main():
+    reliability, _ = meter.load_reliability()
+    conn = store.connect()
+    today = date.today()
+    rows, done_rows = load_live(conn, today)
+    is_demo = rows is None
+    if is_demo:
+        rows = _demo_meters()
     fresh, quiet = split_fresh(rows)
 
     # Split near-certainties (Agreed) from everything still in play (live), then pick the
