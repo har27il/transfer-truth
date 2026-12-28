@@ -431,13 +431,16 @@ def _done_rail(done_rows):
             f'<p class="railsub">Settled this window.</p>{items}</div>')
 
 
-# Sized to the CRON, not to a gut feeling. The pipeline runs Mon+Thu, so a healthy
-# site is routinely ~3.5 days old and GitHub delays scheduled runs by hours under load.
-# At the old 24h this badge fired on every healthy run — a false STALE is the same
-# trust failure as a missed real one, inverted. 120h = 5 days: clears the 4-day
-# Thu->Mon gap with headroom, still catches a genuinely dead pipeline well inside a
-# week. If the cron cadence changes, change this with it.
+# Sized to the CRON, not to a gut feeling: a badge that fires on a healthy site is the same
+# trust failure as one that never fires. Between windows the pipeline runs Mon+Thu, so 120h
+# clears the 4-day gap; while a window is open it runs three times a day, so 48h survives a
+# day of dropped runs. If the cron cadence changes, change these with it.
 STALE_AFTER_HOURS = 120
+STALE_AFTER_HOURS_OPEN = 48
+
+
+def stale_after(now=None):
+    return STALE_AFTER_HOURS_OPEN if windows.state(now).phase == "open" else STALE_AFTER_HOURS
 
 
 def data_freshness(conn, now=None):
@@ -445,7 +448,7 @@ def data_freshness(conn, now=None):
 
     Returns (None, None) when no stamp exists (pre-upgrade DB / demo). Visitors
     see the truth either way: a fresh 'data as of' line, or a stale badge when
-    the pipeline hasn't succeeded for over STALE_AFTER_HOURS."""
+    the pipeline hasn't succeeded for over stale_after() hours."""
     raw = store.get_meta(conn, store.LAST_INGEST_KEY)
     if not raw:
         return None, None
@@ -599,7 +602,7 @@ def main():
     # actually succeeded recently; otherwise a plain ink STALE badge (never let a
     # dead cron present old rumours as live — that's how June 25 hurt trust).
     as_of, age_h = (None, None) if is_demo else data_freshness(conn)
-    if age_h is not None and age_h > STALE_AFTER_HOURS:
+    if age_h is not None and age_h > stale_after():
         edition = f'<span class="stale">Stale &mdash; data {int(age_h // 24)}d {int(age_h % 24)}h old</span>'
     else:
         edition = '<span><span class="livedot"></span>Live edition</span>'
@@ -628,7 +631,7 @@ def main():
     # local rebuild in a non-UTC timezone).
     gen = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     foot = (f'<p class="foot">Reliability-weighted, recency-decayed. The meter is the only colour on the page. '
-            f'Static file, rebuilt daily. Generated {gen} UTC.</p>')
+            f'Static file, rebuilt daily while a transfer window is open. Generated {gen} UTC.</p>')
 
     page = f"""{theme.head("Transfer Truth — Live Rumour Feed", PAGE_CSS)}
 <body>

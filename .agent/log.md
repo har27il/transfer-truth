@@ -56,8 +56,11 @@ One entry per task: date, commit, what changed, how it was verified.
   qwen/qwen4-35b-a3b; `bridge.refile_windows` repairs stored claims; club-name matching
   ("Celtic F.C.", short names); six managers/ex-players and one women's player excluded;
   resolver timeout and a 15-minute budget; daily cron; golden eval limit 30 min.
-- **Verified:** `pytest -q` 342 passed, 4 skipped. Each new guard removed in turn: 10 of
-  10 caught. Bridge rehearsed twice on copies of the committed data: 59 claims refiled,
+- **Review fixes:** refiling treats "Bloggs" and "Joe Bloggs" as one player, in the store
+  or the ledger; dry run previews on a copy; the resolve step goes red when most lookups
+  fail; the stale badge appears after 48h while a window is open (120h otherwise).
+- **Verified:** `pytest -q` 347 passed, 4 skipped. Each new guard removed in turn: 16 of
+  16 caught. Bridge rehearsed twice on copies of the committed data: 59 claims refiled,
   second run 0, all verified=YES rows unchanged. Qwen eval run 52289378910: 89% / 98%.
 - **Not proven:** that eval used main's prompt and 2048 tokens; this branch changes both,
   so golden-eval must pass again after the push. The real ingest.db exists only in the

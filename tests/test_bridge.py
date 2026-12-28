@@ -855,3 +855,42 @@ def test_two_rows_refiled_onto_one_key_become_one(tmp_path):
                   window="2026-summer")
     bridge.bridge(conn, deals_path=p)
     assert [(r["deal_id"], r["window"]) for r in _read_deals(p)] == [("1", "2027-winter")]
+
+
+def _name(rows):
+    return [(r["deal_id"], r["player"], r["window"], r["outcome"]) for r in rows]
+
+
+def test_a_nickname_cluster_with_summer_claims_keeps_the_summer_verdict(tmp_path):
+    """'Bloggs' and 'Joe Bloggs' are one deal: an August claim on either keeps summer."""
+    p = tmp_path / "deals.csv"
+    _write_deals(p, [_summer_row(player="Joe Bloggs", outcome="collapsed")])
+    conn = store.connect(":memory:")
+    for who, day in (("Joe Bloggs", "2026-11-20"), ("Bloggs", "2026-08-10")):
+        _seed_cluster(conn, who, [{"to_club": "Arsenal", "date": day}], window="2026-summer")
+    bridge.bridge(conn, deals_path=p)
+    assert _name(_read_deals(p)) == [("1", "Joe Bloggs", "2026-summer", "collapsed"),
+                                     ("2", "Joe Bloggs", "2027-winter", "unknown")]
+
+
+def test_refiling_matches_a_row_and_claims_that_name_the_player_differently(tmp_path):
+    for row_name, claim_name in (("Bloggs", "Joe Bloggs"), ("Joe Bloggs", "Bloggs")):
+        p = tmp_path / "deals.csv"
+        _write_deals(p, [_summer_row(player=row_name, outcome="collapsed")])
+        conn = store.connect(":memory:")
+        _seed_cluster(conn, claim_name, [{"to_club": "Arsenal", "date": "2026-11-20"}],
+                      window="2026-summer")
+        bridge.bridge(conn, deals_path=p)
+        assert _name(_read_deals(p)) == [("1", "Joe Bloggs", "2027-winter", "unknown")]
+
+
+def test_a_dry_run_previews_the_refile_and_changes_nothing(tmp_path):
+    p = tmp_path / "deals.csv"
+    _write_deals(p, [_summer_row()])
+    conn = store.connect(":memory:")
+    _seed_cluster(conn, "Antonio Nusa", [{"to_club": "Arsenal", "date": "2026-11-20"}],
+                  window="2026-summer")
+    stats = bridge.bridge(conn, deals_path=p, dry_run=True)
+    assert stats["refiled"] == 1 and stats["created"] == []
+    assert store.deal_keys(conn) == ["antonio nusa|2026-summer"]
+    assert _read_deals(p)[0]["window"] == "2026-summer"

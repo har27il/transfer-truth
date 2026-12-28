@@ -246,3 +246,24 @@ def test_with_a_budget_the_current_window_goes_first_and_the_rest_rotate():
     assert day(5)[0] == day(6)[0] == "9"
     assert sorted(day(5)) == ["0", "1", "2", "3", "9"]
     assert day(5)[1] != day(6)[1]            # a different backlog deal leads each day
+
+
+def test_a_run_where_most_lookups_fail_is_reported_as_broken(tmp_path):
+    from outcome import apply as ap
+
+    def broken(row):
+        if row["deal_id"] == "0":
+            return {"status": "moved", "joined_club": "B", "evidence": "e", "window_closed": True}
+        if row["deal_id"] == "1":
+            return {"status": "unclear", "joined_club": None, "evidence": ap.source.UNPARSED}
+        raise TimeoutError("slow model")
+
+    p = tmp_path / "deals.csv"
+    _write(p, [_unknown(i) for i in range(6)])
+    stats = {}
+    ap.apply(p, broken, rebuild=False, stats=stats)
+    assert stats == {"attempts": 6, "failures": 5}
+    assert _read(p)[0]["outcome"] == "completed"           # the good result is still saved
+    assert ap.mostly_failed(stats)
+    assert not ap.mostly_failed({"attempts": 6, "failures": 2})
+    assert not ap.mostly_failed({"attempts": 2, "failures": 2})   # too few to judge

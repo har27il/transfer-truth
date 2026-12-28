@@ -250,6 +250,9 @@ def _build_prompt(text, player, window):
     )
 
 
+UNPARSED = "could not parse model output"
+
+
 def _parse_json_object(raw):
     """Lenient: reuse the engine's hardened parser (strips <think> blocks,
     balanced-brace fallback) so a reasoning model's transcript parses instead of
@@ -259,7 +262,7 @@ def _parse_json_object(raw):
     obj = parse_engine_json(raw or "")
     if not isinstance(obj, dict):
         return {"status": "unclear", "joined_club": None, "move_date": None,
-                "evidence": "could not parse model output"}
+                "evidence": UNPARSED}
     status = str(obj.get("status", "unclear")).strip().lower()
     if status not in ("moved", "stayed", "unclear"):
         status = "unclear"

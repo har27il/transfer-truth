@@ -321,7 +321,11 @@ def _claim_target(claim_date, window):
         return None
 
 
-def refile_windows(conn, rows, dry_run=False):
+def _canonical(key, alias):
+    return alias.get(key, key)
+
+
+def refile_windows(conn, rows):
     """Move claims stored under a window that had already shut to the one their date belongs
     to, and take their machine-made deal rows with them. Returns (rows, claims moved).
 
@@ -334,36 +338,46 @@ def refile_windows(conn, rows, dry_run=False):
     Left alone: a curated row, and a completed one -- later chatter about a finished move
     is not a January rumour. A row whose every claim moved goes with them and loses its
     verdict, because that verdict was about the wrong window. A row with summer claims
-    left keeps them, and bridge() opens the January deal as usual."""
-    alias = cluster.alias_map_for(conn)
-    canon = lambda k: alias.get(k, k)
-    settled = {canon(cluster.deal_key(r.get("player", ""), r.get("window", ""))) for r in rows
+    left keeps them, and bridge() opens the January deal as usual.
+
+    "Every claim" means every claim about the PLAYER: "Nusa" and "Antonio Nusa" count as
+    one, by the usual alias rule, whether the short name is in the store or the ledger."""
+    profiles = cluster.cluster_profiles(conn)
+    for r in rows:
+        profiles.setdefault(cluster.deal_key(r.get("player", ""), r.get("window", "")), r)
+    alias = cluster.alias_map(profiles)
+    row_key = lambda r: _canonical(cluster.deal_key(r.get("player", ""), r.get("window", "")), alias)
+    settled = {row_key(r) for r in rows
                if _is_curated(r) or (r.get("outcome") or "").strip().lower() == "completed"}
     moved, emptied = 0, {}
-    for key in store.deal_keys(conn):
-        name, _sep, window = key.rpartition("|")
-        if canon(key) in settled:
+    for key, raws in cluster.group_keys(store.deal_keys(conn), alias).items():
+        if key in settled:
             continue
-        claims = store.claims_for_deal(conn, key)
-        targets = [(c, _claim_target(c.get("claim_date"), window)) for c in claims]
-        going = [(c, t) for c, t in targets if t]
+        name, _sep, window = key.rpartition("|")
+        claims = [c for raw in raws for c in store.claims_for_deal(conn, raw)]
+        going = [(c, t) for c in claims if (t := _claim_target(c.get("claim_date"), window))]
         if not going:
             continue
-        if not dry_run:
-            for c, t in going:
-                store.move_claim(conn, c["id"], f"{name}|{t}")
+        # The whole group takes the full name, including summer claims that stay: once the
+        # twins sit in different windows the alias rule can no longer pair them up.
+        full = profiles[key]["player"]
+        for c in claims:
+            t = _claim_target(c.get("claim_date"), window) or window
+            store.move_claim(conn, c["id"], f"{name}|{t}",
+                             c["player"] if cluster.normalize_name(c["player"]) == name else full)
         moved += len(going)
         if len(going) == len(claims):
             emptied[key] = max(t for _c, t in going)
-    kept, taken = [], {cluster.deal_key(r.get("player", ""), r.get("window", "")) for r in rows}
+    kept, taken = [], {row_key(r) for r in rows}
     for r in rows:
-        key = cluster.deal_key(r.get("player", ""), r.get("window", ""))
+        key = row_key(r)
         if key in emptied and not _is_curated(r):
-            target = cluster.deal_key(r.get("player", ""), emptied[key])
+            target = f"{key.rpartition('|')[0]}|{emptied[key]}"
             if target in taken:
                 continue                      # a second machine row for the same January deal
             taken.add(target)
-            r = {**r, "window": emptied[key], "outcome": "unknown", "verified": "auto",
+            r = {**r, "player": profiles[key]["player"], "window": emptied[key],
+                 "outcome": "unknown", "verified": "auto",
                  "outcome_date": "", "outcome_source_url": "",
                  "notes": f"[auto] refiled from {r['window']}: every claim is about {emptied[key]}"}
         kept.append(r)
@@ -382,7 +396,9 @@ def bridge(conn, deals_path=DEALS, dry_run=False):
     # deleted max id be handed to the next created deal, which then inherits the
     # dead row's orphaned claims.
     next_id = _next_id(rows)
-    rows, refiled = refile_windows(conn, rows, dry_run)
+    if dry_run:
+        conn = store.scratch_copy(conn)      # refiling moves claims; preview on a copy
+    rows, refiled = refile_windows(conn, rows)
 
     alias = cluster.alias_map_for(conn)
     # Live claims drive everything below; clusters that are ALL retrospective story are

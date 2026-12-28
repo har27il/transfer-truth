@@ -184,7 +184,7 @@ jobs:
       - name: Flag degraded resolve
         if: ${{ steps.resolve.outcome != 'success' }}
         run: |
-          MSG="Resolve step failed or timed out - deals.csv NOT updated this run. Site rebuilt from existing data."
+          MSG="Resolve step failed, timed out, or most lookups failed - outcomes are missing or incomplete this run."
           echo "::warning::$MSG"
           {
             echo "### Degraded run"

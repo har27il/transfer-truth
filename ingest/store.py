@@ -85,6 +85,14 @@ def connect(path=DEFAULT_DB):
     return conn
 
 
+def scratch_copy(conn):
+    """An in-memory copy, for previews that must not change the real store."""
+    mem = connect(":memory:")
+    conn.commit()
+    conn.backup(mem)
+    return mem
+
+
 def add_post(conn, post):
     """Insert a post. Returns True if NEW, False if already seen (dedup on url)."""
     cur = conn.execute(
@@ -204,11 +212,11 @@ def claims_for_deal(conn, deal_key):
         "SELECT * FROM claims WHERE deal_key = ? ORDER BY claim_date", (deal_key,))]
 
 
-def move_claim(conn, claim_id, deal_key):
+def move_claim(conn, claim_id, deal_key, player):
     """Re-key one claim. If the same post already has a claim there, the old one is dropped
     (UNIQUE(post_url, deal_key)) rather than left behind under the wrong key."""
-    cur = conn.execute("UPDATE OR IGNORE claims SET deal_key = ? WHERE id = ?",
-                       (deal_key, claim_id))
+    cur = conn.execute("UPDATE OR IGNORE claims SET deal_key = ?, player = ? WHERE id = ?",
+                       (deal_key, player, claim_id))
     if not cur.rowcount:
         conn.execute("DELETE FROM claims WHERE id = ?", (claim_id,))
     conn.commit()

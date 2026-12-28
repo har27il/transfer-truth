@@ -225,7 +225,7 @@ def main():
     gen = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     foot = (f'<p class="foot"><b>Reliability, made visible.</b> Reporters ranked by how often their '
             f'transfer calls come true &mdash; scored against real outcomes, not vibes. The score is the '
-            f'only colour on the page. Static file, rebuilt daily. Generated {gen} UTC.</p>')
+            f'only colour on the page. Static file, rebuilt daily while a transfer window is open. Generated {gen} UTC.</p>')
 
     page = f"""{theme.head("Transfer Truth — Reliability Leaderboard", PAGE_CSS)}
 <body>
