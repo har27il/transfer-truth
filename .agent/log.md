@@ -184,3 +184,13 @@ One entry per task: date, commit, what changed, how it was verified.
   from seeing calls made in another; a short perfect quiz replaced a longer perfect one.
 - **/security-review** on 7fe7d67: nothing found. Browser check re-run on 7fe7d67: 12 runs, 0 failed (after limiting it to four
   browsers at once; with six it timed out opening pages).
+
+- **Merged:** PR #13, squashed as c2c9e41, 2026-12-29.
+
+## 2026-12-29: test address for the new design (branch feat/test-address)
+
+- **Changed:** `workers_dev` is true, so Cloudflare gives the new design a test address when this merges. GitHub
+  Pages, the public site, is untouched.
+- **Decision (Harshil):** no Access login. Cloudflare wants a payment card even for the free plan, and
+  the code and data are already public. The address is not linked anywhere and carries `noindex`.
+- **Verified:** `pytest -q`. The address itself can only be checked after the merge.

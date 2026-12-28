@@ -4,8 +4,8 @@
   "name": "transfer-truth",
   "compatibility_date": "2026-12-28",
   "assets": { "directory": "./web" },
-  // No public address at all until the Cloudflare Access login is on. Then set this to true for the
-  // private test address. The real address is added at go-live.
-  "workers_dev": false,
+  // The test address (transfer-truth.<account>.workers.dev). It has no login, so anyone who finds it can
+  // open it; web/_headers keeps it out of search engines. The real address is added at go-live.
+  "workers_dev": true,
   "preview_urls": false
 }
