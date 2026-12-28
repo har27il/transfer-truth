@@ -31,7 +31,7 @@ from ingest import store, cluster
 from ingest.exclude import is_non_player, is_known_non_player
 from ingest.retro import is_retrospective, HISTORICAL, day as retro_day
 from outcome.apply import DEALS, load_deals, write_atomic
-from outcome.detect import same_club, collapse_facts, classify
+from outcome.detect import same_club, collapse_facts, classify, later_window
 from stagemap import STAGE_P
 
 CLAIMS_CSV = ROOT / "ground-truth" / "journalist_claims.csv"
@@ -307,6 +307,69 @@ def refresh_and_reopen(conn, rows, alias, groups=None):
     return stats
 
 
+# The one window the old pipeline stamped on every claim, whatever its date.
+MISFILED_WINDOW = "2026-summer"
+
+
+def _claim_target(claim_date, window):
+    """The later window a MISFILED_WINDOW claim belongs to, or None. Undated claims stay."""
+    if window != MISFILED_WINDOW:
+        return None
+    try:
+        return later_window(date.fromisoformat((claim_date or "").strip()), window)
+    except ValueError:
+        return None
+
+
+def refile_windows(conn, rows, dry_run=False):
+    """Move claims stored under a window that had already shut to the one their date belongs
+    to, and take their machine-made deal rows with them. Returns (rows, claims moved).
+
+    Until 2026-12-28 every claim was stamped 2026-summer, so autumn rumours about January
+    were judged against the summer deadline: deal 495 showed "Antonio Nusa: move didn't
+    happen" while Arsenal were still after him. New claims are filed by date
+    (pipeline.run); this repairs the ones already in the cached store, which only the
+    workflow can reach. A no-op once done.
+
+    Left alone: a curated row, and a completed one -- later chatter about a finished move
+    is not a January rumour. A row whose every claim moved goes with them and loses its
+    verdict, because that verdict was about the wrong window. A row with summer claims
+    left keeps them, and bridge() opens the January deal as usual."""
+    alias = cluster.alias_map_for(conn)
+    canon = lambda k: alias.get(k, k)
+    settled = {canon(cluster.deal_key(r.get("player", ""), r.get("window", ""))) for r in rows
+               if _is_curated(r) or (r.get("outcome") or "").strip().lower() == "completed"}
+    moved, emptied = 0, {}
+    for key in store.deal_keys(conn):
+        name, _sep, window = key.rpartition("|")
+        if canon(key) in settled:
+            continue
+        claims = store.claims_for_deal(conn, key)
+        targets = [(c, _claim_target(c.get("claim_date"), window)) for c in claims]
+        going = [(c, t) for c, t in targets if t]
+        if not going:
+            continue
+        if not dry_run:
+            for c, t in going:
+                store.move_claim(conn, c["id"], f"{name}|{t}")
+        moved += len(going)
+        if len(going) == len(claims):
+            emptied[key] = max(t for _c, t in going)
+    kept, taken = [], {cluster.deal_key(r.get("player", ""), r.get("window", "")) for r in rows}
+    for r in rows:
+        key = cluster.deal_key(r.get("player", ""), r.get("window", ""))
+        if key in emptied and not _is_curated(r):
+            target = cluster.deal_key(r.get("player", ""), emptied[key])
+            if target in taken:
+                continue                      # a second machine row for the same January deal
+            taken.add(target)
+            r = {**r, "window": emptied[key], "outcome": "unknown", "verified": "auto",
+                 "outcome_date": "", "outcome_source_url": "",
+                 "notes": f"[auto] refiled from {r['window']}: every claim is about {emptied[key]}"}
+        kept.append(r)
+    return kept, moved
+
+
 def _next_id(rows):
     return max((int(r["deal_id"]) for r in rows if str(r.get("deal_id", "")).isdigit()),
                default=0)
@@ -315,15 +378,16 @@ def _next_id(rows):
 def bridge(conn, deals_path=DEALS, dry_run=False):
     """Create deals.csv rows for ingested clusters not yet represented. Returns stats."""
     fieldnames, rows = load_deals(deals_path)
-    alias = cluster.alias_map_for(conn)
-    # Live claims drive everything below; clusters that are ALL retrospective story are
-    # never created, and an existing machine row built on one is relabelled historical.
-    groups, historical = _split_retro(conn, _all_claims(conn, alias))
-
     # High-water mark BEFORE any deletion. Computing it after the scrub lets a
     # deleted max id be handed to the next created deal, which then inherits the
     # dead row's orphaned claims.
     next_id = _next_id(rows)
+    rows, refiled = refile_windows(conn, rows, dry_run)
+
+    alias = cluster.alias_map_for(conn)
+    # Live claims drive everything below; clusters that are ALL retrospective story are
+    # never created, and an existing machine row built on one is relabelled historical.
+    groups, historical = _split_retro(conn, _all_claims(conn, alias))
 
     # Retroactive denylist enforcement (2026-07-05): rows created BEFORE a name
     # landed on the denylist survived forever — the filter gated creation and
@@ -373,11 +437,11 @@ def bridge(conn, deals_path=DEALS, dry_run=False):
         existing[key] = row                 # guard against dup keys within one run
         created.append(row)
 
-    dirty = created or scrubbed or relabelled or refreshed["refreshed"] or refreshed["reopened"]
+    dirty = refiled or created or scrubbed or relabelled or refreshed["refreshed"] or refreshed["reopened"]
     if dirty and not dry_run:
         write_atomic(deals_path, fieldnames, rows)
     return {"created": created, "attached": attached, "excluded": excluded,
-            "scrubbed": scrubbed, "historical": relabelled,
+            "scrubbed": scrubbed, "historical": relabelled, "refiled": refiled,
             "retro_skipped": [k for k in historical if k not in existing], **refreshed}
 
 
@@ -416,7 +480,18 @@ def bridge_claims(conn, deals_path=DEALS, claims_path=CLAIMS_CSV, dry_run=False)
     orphaned = [r for r in auto if (r.get("deal_id") or "").strip() not in live_ids]
     retro = [r for r in auto if r not in orphaned
              and _is_retro_post(conn, (r.get("source_url") or "").strip(), r.get("claim_date"))]
-    pruned = orphaned + retro
+    # A machine claim whose store twin was refiled to a later window (refile_windows) is
+    # dropped from the old deal; the loop below appends it to the right one.
+    deal_by_id = {(r.get("deal_id") or "").strip(): r for r in deal_rows}
+    at_key = {(c.get("post_url") or "").strip(): key for key, cs in groups.items() for c in cs}
+    misfiled = []
+    for r in auto:
+        deal = deal_by_id.get((r.get("deal_id") or "").strip())
+        key = at_key.get((r.get("source_url") or "").strip())
+        if deal and key in key_to_deal and \
+                _claim_target(r.get("claim_date"), deal.get("window")) == cluster.key_window(key):
+            misfiled.append(r)
+    pruned = orphaned + retro + [r for r in misfiled if r not in retro]
     if retro:
         # Named in the log on purpose: CI judges each claim on its stored title + summary,
         # so this line is the audit trail of exactly what the rule removed.

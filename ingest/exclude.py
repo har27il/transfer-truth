@@ -71,6 +71,10 @@ _MANAGER_NAMES = {
     # deal 226: the evidence says it outright -- "Iraola signed as HEAD COACH of
     # Liverpool on a two-year contract". Extracted as a player transfer to Liverpool.
     "andoni iraola",
+    # 2026-12-28 audit: autumn manager stories sitting in deals.csv as player rumours
+    # (deals 465, 470, 474, 477, 486, 490). All are coaches or retired players.
+    "mauricio pochettino", "fabian hurzeler", "eddie howe", "vitor matos",
+    "graeme souness", "carla ward",
 }
 # Top WSL / NWSL / international names whose transfers read like men's. Seeded broad
 # on purpose: an exact-name match is FP-safe, so a longer list just catches more.
@@ -110,6 +114,7 @@ _WOMEN_PLAYER_NAMES = {
     # Leicester expired" (188), "Liga F side Barcelona" (221), "her former academy
     # team" (235).
     "hannah cain", "kerolin", "sophie baggaley",
+    "akane okuma",   # deal 210: "signed with Women's Super League club Aston Villa W.F.C."
     # Europe
     "aitana bonmati", "alexia putellas", "caroline graham hansen",
     "vivianne miedema", "pernille harder", "fridolina rolfo", "ada hegerberg",

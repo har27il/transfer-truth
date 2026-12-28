@@ -213,3 +213,36 @@ def test_atomic_write_leaves_original_intact_on_crash(tmp_path, monkeypatch):
     assert p.read_text("utf-8") == before
     leftovers = [f for f in p.parent.iterdir() if f.name.startswith(".deals.")]
     assert leftovers == [], f"temp files leaked: {leftovers}"
+
+
+# ---- time budget: stop early and keep what was resolved (2026-12-28) ----
+
+def _unknown(i, window="2026-summer"):
+    return {"deal_id": str(i), "player": f"P{i}", "from_club": "A", "to_club": "B",
+            "window": window, "outcome": "unknown", "verified": "auto", "notes": ""}
+
+
+def test_a_spent_budget_keeps_the_results_it_has(monkeypatch):
+    """The step saves only at the end, so running past its 20 minutes lost every result."""
+    from outcome import apply as ap
+    clock = [0.0]
+    monkeypatch.setattr(ap.time, "monotonic", lambda: clock[0])
+
+    def slow(row):
+        clock[0] += 10
+        return {"status": "moved", "joined_club": "B", "evidence": "e", "window_closed": True}
+
+    rows = [_unknown(i) for i in range(5)]
+    changes = ap.resolve_unknowns(rows, slow, concurrency=1, budget=25)
+    assert len(changes) == 3
+    assert sorted(r["outcome"] for r in rows) == ["completed"] * 3 + ["unknown"] * 2
+
+
+def test_with_a_budget_the_current_window_goes_first_and_the_rest_rotate():
+    from datetime import date
+    from outcome import apply as ap
+    rows = [_unknown(i) for i in range(4)] + [_unknown(9, "2027-winter")]
+    day = lambda d: [r["deal_id"] for r in ap.budget_order(rows, date(2027, 1, d))]
+    assert day(5)[0] == day(6)[0] == "9"
+    assert sorted(day(5)) == ["0", "1", "2", "3", "9"]
+    assert day(5)[1] != day(6)[1]            # a different backlog deal leads each day

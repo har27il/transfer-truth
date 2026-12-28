@@ -204,6 +204,16 @@ def claims_for_deal(conn, deal_key):
         "SELECT * FROM claims WHERE deal_key = ? ORDER BY claim_date", (deal_key,))]
 
 
+def move_claim(conn, claim_id, deal_key):
+    """Re-key one claim. If the same post already has a claim there, the old one is dropped
+    (UNIQUE(post_url, deal_key)) rather than left behind under the wrong key."""
+    cur = conn.execute("UPDATE OR IGNORE claims SET deal_key = ? WHERE id = ?",
+                       (deal_key, claim_id))
+    if not cur.rowcount:
+        conn.execute("DELETE FROM claims WHERE id = ?", (claim_id,))
+    conn.commit()
+
+
 def deal_keys(conn):
     return [r["deal_key"] for r in conn.execute(
         "SELECT DISTINCT deal_key FROM claims ORDER BY deal_key")]

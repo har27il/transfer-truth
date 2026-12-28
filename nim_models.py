@@ -28,7 +28,12 @@ import os
 # 2026-10-22: switched to nemotron-3-ultra after nemotron-3-super's hosted endpoint
 # started returning 404 "Function not found" (no longer listed on build.nvidia.com).
 # Eval run 39826481885: 85% pass / 97% field at NIM_MAX_TOKENS=2048.
-DEFAULT_NIM_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+# 2026-12-28: switched to qwen4-35b-a3b after nemotron-3-ultra started returning 404
+# "Function not found" on 2026-12-24 (still listed in /v1/models, so the list proves
+# nothing). Eval run 52289378910: 89% pass / 98% field at NIM_MAX_TOKENS=2048. Tried the
+# same day and failed: minimax-m3.1-flash and step-5-preview (both timed out at 90s) and
+# nemotron-3.5-super-vl-120b (run 52289538025).
+DEFAULT_NIM_MODEL = "qwen/qwen4-35b-a3b"
 
 ENGINE_MODEL = os.environ.get("NIM_MODEL", DEFAULT_NIM_MODEL)
 RESOLVER_MODEL = os.environ.get("NIM_RESOLVER_MODEL", DEFAULT_NIM_MODEL)

@@ -3,7 +3,7 @@
 Football transfer-rumour **credibility** site: extracts structured claims from RSS
 rumour text via LLM, scores journalist reliability (Brier), shows a per-deal
 probability meter, and a tiered feed (contested → agreed → cold → done). Static
-pages on GitHub Pages, rebuilt by a twice-weekly GitHub Actions cron (Mon + Thu —
+pages on GitHub Pages, rebuilt by a daily GitHub Actions cron while a window is open (Mon + Thu otherwise —
 the cadence tracks the transfer window; see Pipeline).
 
 ## Design System
@@ -24,7 +24,7 @@ explicit user approval. In QA, flag any code that doesn't match DESIGN.md.
   "Here we go" / agreed ≠ officially completed — never mark a deal `completed` without
   positive evidence (the resolver's Wikipedia check, `outcome/apply.py`).
 - **Two data planes:** `ingest/ingest.db` (live claims → `docs/feed.html`, cached via
-  `actions/cache@v4`, never committed to git) and `ground-truth/deals.csv` (resolved
+  `actions/cache@v6`, never committed to git) and `ground-truth/deals.csv` (resolved
   outcomes → leaderboard, committed). The feed joins resolved deals via
   `cluster.deal_key(player, window)`.
 - Tests gate every auto-write: `pytest -q` runs first; nothing else runs on a red test.
@@ -37,18 +37,16 @@ explicit user approval. In QA, flag any code that doesn't match DESIGN.md.
 - Tests: `python -m pytest -q`
 
 ## Pipeline (update-site.yml — the real orchestrator)
-Runs Mon + Thu at 06:17 UTC (14:17 same-day backup) or via `workflow_dispatch`.
-**Cadence follows the market, not the calendar:** the window shut 2026-09-01 and
-reopens 2027-01-01, so daily runs were re-confirming an empty feed. Not a single
-weekly cron — `actions/cache` evicts `ingest.db` after 7 unaccessed days and
-GitHub drops scheduled runs, so one dropped weekly run would lose the whole claim
-history. Restore the daily fan-out when the window reopens (the workflow's schedule
-comment carries the full reasoning and the reopening checklist). This IS the orchestration
+Runs daily at 06:17, 11:17 and 16:17 UTC while a transfer window is open, or via
+`workflow_dispatch`. **Cadence follows the market, not the calendar:** when the window
+shuts (2027-02-01), go back to Mon + Thu, never one run a week: `actions/cache` evicts
+`ingest.db` after 7 unaccessed days and GitHub drops scheduled runs (the workflow's
+schedule comment has the details). This IS the orchestration
 layer — it's a straight line, not a graph, and that's correct for what it does:
 
 1. checkout → setup-python 3.12 → `pip install -r requirements.txt`
 2. `pytest -q` — hard gate
-3. Restore `ingest/ingest.db` from `actions/cache@v4`
+3. Restore `ingest/ingest.db` from `actions/cache@v6`
 4. `python ingest/pipeline.py` — RSS pull, NIM extraction (concurrent), cluster, write ingest.db
 5. *(dispatch-only)* `python ingest/backfill.py` if `backfill_since` passed
 6. `python ingest/bridge.py` — proposes new `deals.csv` rows as `verified=auto`

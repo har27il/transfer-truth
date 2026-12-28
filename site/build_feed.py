@@ -628,7 +628,7 @@ def main():
     # local rebuild in a non-UTC timezone).
     gen = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     foot = (f'<p class="foot">Reliability-weighted, recency-decayed. The meter is the only colour on the page. '
-            f'Static file, rebuilt twice weekly. Generated {gen} UTC.</p>')
+            f'Static file, rebuilt daily. Generated {gen} UTC.</p>')
 
     page = f"""{theme.head("Transfer Truth — Live Rumour Feed", PAGE_CSS)}
 <body>

@@ -29,6 +29,9 @@ EVALUATED_MODELS = {
                                             # (endpoint 404 "Function not found" 2026-10-22)
     "nvidia/nemotron-3-ultra-550b-a55b",    # evaluated 2026-10-22 run 39826481885:
                                             # 85% pass / 97% field @ NIM_MAX_TOKENS=2048
+                                            # (endpoint 404 "Function not found" 2026-12-24)
+    "qwen/qwen4-35b-a3b",                   # evaluated 2026-12-28 run 52289378910:
+                                            # 89% pass / 98% field @ NIM_MAX_TOKENS=2048
 }
 
 

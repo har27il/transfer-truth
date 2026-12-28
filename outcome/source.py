@@ -288,7 +288,10 @@ def extract_resolution(text, player, window, model=None):
             "NVIDIA_API_KEY not set. Get a free key at https://build.nvidia.com and "
             "export NVIDIA_API_KEY=... (or inject a fake `extract` in tests).")
     from engine.run import finished_text, DEFAULT_MAX_TOKENS   # shared cap + truncation log
-    client = OpenAI(base_url=NIM_BASE, api_key=key)
+    # Without this the SDK waits 10 minutes per call, inside a 20-minute workflow step.
+    # A timed-out deal stays unknown and is retried next run.
+    client = OpenAI(base_url=NIM_BASE, api_key=key,
+                    timeout=float(os.environ.get("NIM_TIMEOUT", "90")))
     resp = client.chat.completions.create(
         model=model or NIM_MODEL,
         messages=[{"role": "system", "content": _SYS},

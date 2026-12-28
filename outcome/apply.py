@@ -22,6 +22,7 @@ import csv
 import os
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
@@ -30,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from outcome import source
-from outcome.detect import classify, normalize_move_date, COMPLETED, COLLAPSED
+from outcome.detect import window_for, classify, normalize_move_date, COMPLETED, COLLAPSED
 
 DEALS = ROOT / "ground-truth" / "deals.csv"
 RESOLVED = (COMPLETED, COLLAPSED)
@@ -38,6 +39,21 @@ RESOLVED = (COMPLETED, COLLAPSED)
 # down without a code change if the free tier starts 429ing (same pattern as
 # NIM_TIMEOUT / NIM_CONCURRENCY / WIKI_MIN_INTERVAL elsewhere in this repo).
 RESOLVE_CONCURRENCY = int(os.environ.get("RESOLVE_CONCURRENCY", "4"))
+# Seconds after which no NEW deal is started (0 = no limit). Results are written only when
+# the loop ends, so a run killed at the workflow's step limit used to lose all of them.
+RESOLVE_BUDGET_SECONDS = float(os.environ.get("RESOLVE_BUDGET_SECONDS", "0"))
+_SKIPPED = object()
+
+
+def budget_order(pending, today=None):
+    """Order for a run that may not finish: the current window's deals first, then the
+    backlog starting one place further on each day, so its tail is never starved."""
+    today = today or date.today()
+    current = window_for(today)
+    first = [r for r in pending if r.get("window") == current]
+    rest = [r for r in pending if r.get("window") != current]
+    k = today.toordinal() % len(rest) if rest else 0
+    return first + rest[k:] + rest[:k]
 
 
 def _default_resolver(row):
@@ -98,7 +114,7 @@ def _record(row, res, changes, i, total):
     changes.append((row["deal_id"], row["player"], outcome, reason))
 
 
-def resolve_unknowns(rows, resolver=_default_resolver, concurrency=None):
+def resolve_unknowns(rows, resolver=_default_resolver, concurrency=None, budget=None):
     """Mutate rows in place for any newly-resolved deal. Returns list of changes.
 
     The resolver call is network+LLM bound (~12-18s per deal, dominated by the NIM
@@ -132,6 +148,14 @@ def resolve_unknowns(rows, resolver=_default_resolver, concurrency=None):
                if (r.get("outcome") or "").strip().lower() in ("", "unknown")]
     if not pending:
         return []
+    budget = RESOLVE_BUDGET_SECONDS if budget is None else budget
+    if budget:
+        pending = budget_order(pending)
+        deadline, call = time.monotonic() + budget, resolver
+
+        def resolver(row):
+            return call(row) if time.monotonic() < deadline else _SKIPPED
+    skipped = 0
     n = RESOLVE_CONCURRENCY if concurrency is None else concurrency
     workers = max(1, min(n, len(pending)))
     total = len(pending)
@@ -148,6 +172,9 @@ def resolve_unknowns(rows, resolver=_default_resolver, concurrency=None):
                     print(f"  ! resolve failed for deal {r.get('deal_id')} {r.get('player')}: {e}",
                           flush=True)
                     continue
+                if res is _SKIPPED:
+                    skipped += 1
+                    continue
                 _record(r, res, changes, i, total)
     else:
         for i, r in enumerate(pending, 1):
@@ -157,7 +184,13 @@ def resolve_unknowns(rows, resolver=_default_resolver, concurrency=None):
                 print(f"  ! resolve failed for deal {r.get('deal_id')} {r.get('player')}: {e}",
                       flush=True)
                 continue
+            if res is _SKIPPED:
+                skipped += 1
+                continue
             _record(r, res, changes, i, total)
+    if skipped:
+        print(f"::notice::time budget reached; {skipped} of {total} deal(s) left for the "
+              "next run.", flush=True)
     return changes
 
 

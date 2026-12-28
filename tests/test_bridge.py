@@ -777,3 +777,81 @@ def test_an_evidence_based_reopen_says_so():
     bridge.refresh_and_reopen(conn, rows, {})
     assert "old destination" not in rows[0]["notes"]
     assert "evidence" in rows[0]["notes"]
+
+
+# ---- refiling rumours stored under the window that had already shut (2026-12-28) ----
+
+def _claims_file(path, rows):
+    head = ["claim_id", "deal_id", "source_name", "platform", "claim_date", "stage",
+            "source_url", "raw_quote", "verified"]
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=head)
+        w.writeheader()
+        w.writerows({k: r.get(k, "") for k in head} for r in rows)
+
+
+def _summer_row(**kw):
+    return {"deal_id": "1", "player": "Antonio Nusa", "from_club": "RB Leipzig",
+            "to_club": "Arsenal", "window": "2026-summer", "outcome": "unknown",
+            "verified": "auto", **kw}
+
+
+def test_an_autumn_rumour_moves_to_january_and_its_verdict_is_withdrawn(tmp_path):
+    """Deal 495: a 23 November rumour, judged "window closed; player stayed" against the
+    summer window, showed as "move didn't happen" while the January move was live."""
+    p = tmp_path / "deals.csv"
+    _write_deals(p, [_summer_row(outcome="collapsed", outcome_date="2026-12-15",
+                                 notes="[auto] window closed; player stayed at RB Leipzig")])
+    conn = store.connect(":memory:")
+    _seed_cluster(conn, "Antonio Nusa", [{"to_club": "Arsenal", "date": "2026-11-23"}],
+                  window="2026-summer")
+    stats = bridge.bridge(conn, deals_path=p)
+    rows = _read_deals(p)
+    assert [(r["deal_id"], r["window"], r["outcome"], r["outcome_date"]) for r in rows] == \
+        [("1", "2027-winter", "unknown", "")]
+    assert store.deal_keys(conn) == ["antonio nusa|2027-winter"]
+    assert stats["refiled"] == 1
+    assert bridge.bridge(conn, deals_path=p)["refiled"] == 0          # idempotent
+
+
+def test_a_mixed_deal_keeps_summer_and_gains_a_january_twin(tmp_path):
+    p, c = tmp_path / "deals.csv", tmp_path / "claims.csv"
+    _write_deals(p, [_summer_row(outcome="collapsed", notes="[auto] window closed; stayed")])
+    conn = store.connect(":memory:")
+    _seed_cluster(conn, "Antonio Nusa", [{"to_club": "Arsenal", "date": "2026-08-14"},
+                                         {"to_club": "Chelsea", "date": "2026-12-15"}],
+                  window="2026-summer")
+    _claims_file(c, [{"claim_id": str(i + 1), "deal_id": "1", "source_name": "BBC Sport",
+                      "claim_date": d, "stage": "talks", "verified": "auto",
+                      "source_url": f"http://post/Antonio Nusa/{i}"}
+                     for i, d in enumerate(["2026-08-14", "2026-12-15"])])
+    bridge.bridge(conn, deals_path=p)
+    bridge.bridge_claims(conn, deals_path=p, claims_path=c)
+    got = {r["window"]: (r["deal_id"], r["to_club"], r["outcome"]) for r in _read_deals(p)}
+    assert got == {"2026-summer": ("1", "Arsenal", "collapsed"),
+                   "2027-winter": ("2", "Chelsea", "unknown")}
+    with open(c, newline="", encoding="utf-8") as f:
+        assert sorted((r["deal_id"], r["claim_date"]) for r in csv.DictReader(f)) == \
+            [("1", "2026-08-14"), ("2", "2026-12-15")]
+
+
+def test_refiling_never_touches_a_curated_or_completed_deal(tmp_path):
+    """Old chatter about a finished move must not open a January rumour for it."""
+    for kw in ({"outcome": "completed"}, {"outcome": "collapsed", "verified": "YES"}):
+        p = tmp_path / "deals.csv"
+        _write_deals(p, [_summer_row(**kw)])
+        conn = store.connect(":memory:")
+        _seed_cluster(conn, "Antonio Nusa", [{"to_club": "Arsenal", "date": "2026-10-05"}],
+                      window="2026-summer")
+        assert bridge.bridge(conn, deals_path=p)["refiled"] == 0
+        assert [r["window"] for r in _read_deals(p)] == ["2026-summer"]
+
+
+def test_two_rows_refiled_onto_one_key_become_one(tmp_path):
+    p = tmp_path / "deals.csv"
+    _write_deals(p, [_summer_row(), _summer_row(deal_id="2", outcome="collapsed")])
+    conn = store.connect(":memory:")
+    _seed_cluster(conn, "Antonio Nusa", [{"to_club": "Arsenal", "date": "2026-10-03"}],
+                  window="2026-summer")
+    bridge.bridge(conn, deals_path=p)
+    assert [(r["deal_id"], r["window"]) for r in _read_deals(p)] == [("1", "2027-winter")]

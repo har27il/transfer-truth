@@ -338,3 +338,17 @@ def test_the_move_date_used_is_recorded_so_the_recheck_agrees():
     assert (joined, rumoured) == ("Aston Villa", "Valencia")     # reason still parses
     from ingest.bridge import recorded_resolution
     assert classify(row, recorded_resolution(row, joined))[0] == COLLAPSED   # re-check agrees
+
+
+def test_dotted_initials_and_short_names_are_the_same_club():
+    """2026-12-28 audit: six completed moves showed as "Move off" on the live page because
+    the resolver wrote the club's full or dotted name (deals 157, 250, 367, 387, 440, 441)."""
+    for a, b in [("Celtic F.C.", "Celtic"), ("Sunderland A.F.C.", "Sunderland"),
+                 ("Coventry City", "Coventry"), ("Ipswich Town", "Ipswich"),
+                 ("Odense Boldklub", "Odense"), ("Djurgårdens IF", "Djurgardens")]:
+        assert same_club(a, b), (a, b)
+
+
+def test_a_womens_side_is_not_its_mens_club():
+    assert not same_club("Aston Villa W.F.C.", "Aston Villa")
+    assert not same_club("Bristol City", "Coventry City")

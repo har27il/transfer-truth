@@ -47,3 +47,20 @@ One entry per task: date, commit, what changed, how it was verified.
   Linux/3.12 install set; no workflow, code or bot-committed file changes.
 - **Undo:** `gh api -X DELETE` on the repo's automated-security-fixes, then
   vulnerability-alerts; revert the PR merge commit for the files.
+
+## 2026-12-28: January window repair (branch `fix/january-window`, local only)
+- **Why:** nemotron-3-ultra went 404 on 2026-12-24, so every run since 12-21 failed and
+  the site froze at 17 Dec. Autumn rumours were also filed under summer 2026.
+- **Changed:** merged `feat/scoring-and-windows` (window filing, retrospective filter,
+  resolver evidence dates, scoop bonus out of the ranking); model is now
+  qwen/qwen4-35b-a3b; `bridge.refile_windows` repairs stored claims; club-name matching
+  ("Celtic F.C.", short names); six managers/ex-players and one women's player excluded;
+  resolver timeout and a 15-minute budget; daily cron; golden eval limit 30 min.
+- **Verified:** `pytest -q` 342 passed, 4 skipped. Each new guard removed in turn: 10 of
+  10 caught. Bridge rehearsed twice on copies of the committed data: 59 claims refiled,
+  second run 0, all verified=YES rows unchanged. Qwen eval run 52289378910: 89% / 98%.
+- **Not proven:** that eval used main's prompt and 2048 tokens; this branch changes both,
+  so golden-eval must pass again after the push. The real ingest.db exists only in the
+  Actions cache, so the first live run is the first real refile.
+- **Also since the last entry:** #5 (actions checkout v7, setup-python v7, cache v6), #6
+  and #7 (Python floors) were merged.

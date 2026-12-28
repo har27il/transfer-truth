@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       model:
-        description: 'NIM model id to eval (blank = engine default, meta/llama-3.3-70b-instruct)'
+        description: 'NIM model id to eval (blank = engine default, see nim_models.py)'
         required: false
         default: ''
       list_models:
@@ -41,7 +41,7 @@ permissions:
 jobs:
   eval:
     runs-on: ubuntu-latest
-    timeout-minutes: 15      # 15 NIM calls + retries; caps a hung call well under the default
+    timeout-minutes: 30      # 27+ sequential NIM calls: qwen4-35b took 10m37s on 2026-12-28
     steps:
       - uses: actions/checkout@v7
 

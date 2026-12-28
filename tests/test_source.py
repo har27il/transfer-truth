@@ -302,3 +302,25 @@ def test_the_winter_deadline_is_known_so_winter_collapses_can_resolve():
     from outcome.source import window_is_closed
     assert not window_is_closed("2027-winter", today=date(2027, 1, 20))
     assert window_is_closed("2027-winter", today=date(2027, 2, 2))
+
+
+def test_the_resolver_client_has_a_timeout(monkeypatch):
+    """One hung call used the SDK's 10-minute default and could eat the 20-minute step."""
+    import openai
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake(**kw):
+        seen.update(kw)
+        raise Stop
+
+    monkeypatch.setattr(openai, "OpenAI", fake)
+    monkeypatch.setenv("NVIDIA_API_KEY", "x")
+    monkeypatch.setenv("NIM_TIMEOUT", "77")
+    try:
+        source.extract_resolution("text", "A Player", "2027-winter")
+    except Stop:
+        pass
+    assert seen["timeout"] == 77.0

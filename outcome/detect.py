@@ -61,6 +61,11 @@ _ALIASES = {
     "west ham": "west ham united",              # deals 192, 231
     "hearts": "heart of midlothian",            # deal 205, Laurent Mendy
     "brighton": "brighton hove albion",         # TODOS 0b's named case, deal 89
+    # 2026-12-28 audit: each showed a completed move as "Move off" on the live page.
+    "coventry": "coventry city",                # deal 367, Sidiki Cherif
+    "ipswich": "ipswich town",                  # deal 440, Zian Flemming
+    "odense": "odense boldklub",                # deal 157, Topi Keskinen
+    "djurgardens": "djurgardens if",            # deal 387, Abdul Abdulmalik
     # NOTE: deliberately NO bare "milan" alias — it is ambiguous between AC Milan
     # and Inter Milan, and guessing would risk a false outcome.
 }
@@ -119,6 +124,9 @@ def _norm(s):
         return ""
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
     s = s.lower()
+    # "Celtic F.C." -> "celtic fc", not "celtic f c" (deals 250, 441). W.F.C. becomes "wfc",
+    # which is not strippable, so a women's side never matches its men's club.
+    s = re.sub(r"\b(?:[a-z]\.)+[a-z]\b\.?", lambda m: m.group().replace(".", ""), s)
     s = re.sub(r"[^a-z0-9 ]", " ", s)
     return re.sub(r"\s+", " ", s).strip()
 
@@ -192,6 +200,15 @@ def window_for(day):
         if day <= closes + _DEADLINE_GRACE:
             return key
     return None
+
+
+def later_window(day, window):
+    """The window a claim dated `day` should have been filed under, when that is LATER than
+    `window`; else None. Unknown windows and dates past the calendar are left alone."""
+    target = window_for(day)
+    if not target or target == window or window not in WINDOW_BOUNDS:
+        return None
+    return target if WINDOW_BOUNDS[target][0] > WINDOW_BOUNDS[window][0] else None
 
 
 _DATE = re.compile(r"(\d{4})(?:[-/](\d{1,2})(?:[-/](\d{1,2}))?)?(?:[T ].*)?")
