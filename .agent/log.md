@@ -78,6 +78,12 @@ One entry per task: date, commit, what changed, how it was verified.
 - **Re-check of the review fixes (same fresh tab, c94a2b2..5cf3c36, read only):** no
   important finding. Two small gaps left open on purpose: a live headline that also
   describes an old near miss ("Chelsea bid for striker they nearly signed in 2023") is
-  still dropped, but logged and recoverable by backfill; a full Wikipedia outage leaves
+  still dropped, but logged, and recoverable by backfill once the rule is fixed; a full Wikipedia outage leaves
   deals unknown and exits 0. golden-eval does not cover the resolver prompt, so read the
   first live run's resolve log.
+- **PR #8, CodeRabbit:** fixed both Majors and one Minor, each with a test that failed
+  first. A duplicate summer row holding a report only the ledger remembers is kept, so the
+  report is not pruned; posts the filters drop no longer block a backfill; a model date of
+  "9999-12" no longer crashes the resolver. 359 passed, 4 skipped; 6 of 6 guards caught.
+  Left for a follow-up: the other Minors and Sonar's exact-float check in engine/golden.py
+  (safe there: the value is a count divided by itself).

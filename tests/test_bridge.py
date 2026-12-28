@@ -927,3 +927,38 @@ def test_a_summer_claim_only_the_ledger_remembers_keeps_the_summer_deal(tmp_path
     with open(c, newline="", encoding="utf-8") as f:
         assert [(r["deal_id"], r["claim_date"]) for r in csv.DictReader(f)] == \
             [("1", "2026-08-01"), ("2", "2026-11-20")]
+
+
+def test_a_report_only_the_ledger_remembers_survives_two_rows_becoming_one(tmp_path):
+    """Two summer rows share one January deal. The second row holds a Sky report the cached
+    store has forgotten; dropping that row would prune the report as an orphan."""
+    p, c = tmp_path / "deals.csv", tmp_path / "journalist_claims.csv"
+    _write_deals(p, [_summer_row(), _summer_row(deal_id="2", outcome="collapsed")])
+    _claims_file(c, [{"claim_id": "1", "deal_id": "2", "source_name": "Sky Sports",
+                      "claim_date": "2026-11-21", "stage": "talks", "verified": "auto",
+                      "source_url": "http://post/forgotten"}])
+    conn = store.connect(":memory:")
+    _seed_cluster(conn, "Antonio Nusa", [{"to_club": "Arsenal", "date": "2026-11-20"}],
+                  window="2026-summer")
+    for _run in range(2):
+        bridge.bridge(conn, deals_path=p)
+        bridge.bridge_claims(conn, deals_path=p, claims_path=c)
+        assert "2027-winter" in [r["window"] for r in _read_deals(p)]     # the refile did run
+        with open(c, newline="", encoding="utf-8") as f:
+            assert "http://post/forgotten" in [r["source_url"] for r in csv.DictReader(f)]
+
+
+def test_a_duplicate_row_whose_reports_are_all_stored_is_still_dropped(tmp_path):
+    p, c = tmp_path / "deals.csv", tmp_path / "journalist_claims.csv"
+    _write_deals(p, [_summer_row(), _summer_row(deal_id="2")])
+    conn = store.connect(":memory:")
+    _seed_cluster(conn, "Antonio Nusa", [{"to_club": "Arsenal", "date": "2026-11-20"}],
+                  window="2026-summer")
+    _claims_file(c, [{"claim_id": "1", "deal_id": "2", "source_name": "BBC Sport",
+                      "claim_date": "2026-11-20", "stage": "interest", "verified": "auto",
+                      "source_url": "http://post/Antonio Nusa/0"}])
+    bridge.bridge(conn, deals_path=p)
+    bridge.bridge_claims(conn, deals_path=p, claims_path=c)
+    assert [(r["deal_id"], r["window"]) for r in _read_deals(p)] == [("1", "2027-winter")]
+    with open(c, newline="", encoding="utf-8") as f:
+        assert [r["deal_id"] for r in csv.DictReader(f)] == ["1"]

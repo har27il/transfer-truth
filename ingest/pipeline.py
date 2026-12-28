@@ -85,6 +85,20 @@ def _to_claim(post, result, deal_key, window):
     }
 
 
+def _post_text(post):
+    return " ".join(filter(None, [post.get("title"), post.get("summary")]))
+
+
+def _is_history(post):
+    """A retrospective story, judged as of the post's own date, not the run date."""
+    return is_retrospective(_post_text(post), date.fromisoformat(_iso_date(post.get("published"))))
+
+
+def is_filtered(post):
+    """True if the pre-extraction rules drop this post without recording a verdict."""
+    return is_non_player(_post_text(post))[0] or _is_history(post)
+
+
 def run(conn, sources_fn=sources.fetch_all, analyze_fn=None, window=None,
         min_confidence=MIN_CONFIDENCE, concurrency=None):
     if analyze_fn is None:
@@ -110,8 +124,7 @@ def run(conn, sources_fn=sources.fetch_all, analyze_fn=None, window=None,
         # Drop manager appointments + women's-football items BEFORE the NIM call, so
         # they never cost a token and never become a deal. The post stays marked seen
         # (add_post above), so a later run won't re-extract it.
-        text = " ".join(filter(None, [post.get("title"), post.get("summary")]))
-        excluded, _why = is_non_player(text)
+        excluded, _why = is_non_player(_post_text(post))
         if excluded:
             stats["excluded"] += 1
             continue
@@ -121,8 +134,7 @@ def run(conn, sources_fn=sources.fetch_all, analyze_fn=None, window=None,
         # shape is pinned) and logged by title -- the CI log is the audit trail. NO
         # disposition is recorded on purpose: backfill skips posts that have one, so if
         # this rule ever misfires, a backfill after the fix can still recover the post.
-        # Judged as of the post's own date, not the run date.
-        if is_retrospective(text, date.fromisoformat(_iso_date(post.get("published")))):
+        if _is_history(post):
             stats["excluded"] += 1
             print(f"  retrospective story, not a live rumour: "
                   f"[{post.get('source')}] {post.get('title')!r}")
@@ -135,8 +147,7 @@ def run(conn, sources_fn=sources.fetch_all, analyze_fn=None, window=None,
     # only the I/O-bound LLM calls fan out. Results are gathered in submission order so
     # the run stays deterministic regardless of which call finishes first.
     def _extract(post):
-        text = " ".join(filter(None, [post.get("title"), post.get("summary")]))
-        return analyze_fn(text)
+        return analyze_fn(_post_text(post))
 
     workers = max(1, min(concurrency, len(new_posts)))
     results = []  # list of (post, result-or-None)

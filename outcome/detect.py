@@ -24,6 +24,7 @@ A RESOLUTION is a dict:
 
 import re
 import unicodedata
+from calendar import monthrange
 from datetime import date, timedelta
 
 COMPLETED, COLLAPSED, UNKNOWN = "completed", "collapsed", "unknown"
@@ -251,7 +252,7 @@ def _date_span(value):
     if d:
         return date(y, mo, d), date(y, mo, d)
     if mo:
-        return date(y, mo, 1), date(y + (mo == 12), mo % 12 + 1, 1) - timedelta(days=1)
+        return date(y, mo, 1), date(y, mo, monthrange(y, mo)[1])
     return date(y, 1, 1), date(y, 12, 31)
 
 

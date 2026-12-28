@@ -321,12 +321,13 @@ def _claim_target(claim_date, window):
         return None
 
 
-def _ledger_dates(deals_path):
-    """{deal_id: [claim_date]} from the journalist_claims.csv beside this deals.csv."""
+def _ledger_claims(deals_path):
+    """{deal_id: [(claim_date, url)]} from the journalist_claims.csv beside this deals.csv."""
     path, out = Path(deals_path).with_name(CLAIMS_CSV.name), {}
     if path.exists():
         for c in _load_claims_csv(path)[1]:
-            out.setdefault((c.get("deal_id") or "").strip(), []).append(c.get("claim_date"))
+            out.setdefault((c.get("deal_id") or "").strip(), []).append(
+                (c.get("claim_date"), (c.get("source_url") or "").strip()))
     return out
 
 
@@ -334,7 +335,7 @@ def _canonical(key, alias):
     return alias.get(key, key)
 
 
-def refile_windows(conn, rows, ledger_dates=None):
+def refile_windows(conn, rows, ledger=None):
     """Move claims stored under a window that had already shut to the one their date belongs
     to, and take their machine-made deal rows with them. Returns (rows, claims moved).
 
@@ -351,9 +352,10 @@ def refile_windows(conn, rows, ledger_dates=None):
 
     "Every claim" means every claim about the PLAYER: "Nusa" and "Antonio Nusa" count as
     one, by the usual alias rule, whether the short name is in the store or the ledger.
-    `ledger_dates` ({deal_id: [claim_date]}, from journalist_claims.csv) counts too: the
+    `ledger` ({deal_id: [(claim_date, url)]}, from journalist_claims.csv) counts too: the
     store is an evictable cache and may have forgotten a summer claim the ledger kept."""
-    ledger_dates = ledger_dates or {}
+    ledger = ledger or {}
+    stored = {c["post_url"] for k in store.deal_keys(conn) for c in store.claims_for_deal(conn, k)}
     profiles = cluster.cluster_profiles(conn)
     for r in rows:
         profiles.setdefault(cluster.deal_key(r.get("player", ""), r.get("window", "")), r)
@@ -385,11 +387,16 @@ def refile_windows(conn, rows, ledger_dates=None):
         key = row_key(r)
         if key in renamed and cluster.normalize_name(r["player"]) != key.rpartition("|")[0]:
             r = {**r, "player": renamed[key]}    # follow the claims, or bridge() adds a twin
-        dates = ledger_dates.get((r.get("deal_id") or "").strip(), [])
-        if key in emptied and all(_claim_target(d, r["window"]) for d in dates):
+        held = ledger.get((r.get("deal_id") or "").strip(), [])
+        if key in emptied and all(_claim_target(d, r["window"]) for d, _url in held):
             target = f"{key.rpartition('|')[0]}|{emptied[key]}"
             if target in taken:
-                continue                      # a second machine row for the same January deal
+                # A second machine row for the same January deal. bridge_claims re-attaches
+                # what the store holds; a row with a claim only the ledger has must stay, or
+                # that claim is pruned as an orphan.
+                if any(url not in stored for _d, url in held):
+                    kept.append(r)
+                continue
             taken.add(target)
             r = {**r, "window": emptied[key],
                  "outcome": "unknown", "verified": "auto",
@@ -413,7 +420,7 @@ def bridge(conn, deals_path=DEALS, dry_run=False):
     next_id = _next_id(rows)
     if dry_run:
         conn = store.scratch_copy(conn)      # refiling moves claims; preview on a copy
-    rows, refiled = refile_windows(conn, rows, _ledger_dates(deals_path))
+    rows, refiled = refile_windows(conn, rows, _ledger_claims(deals_path))
 
     alias = cluster.alias_map_for(conn)
     # Live claims drive everything below; clusters that are ALL retrospective story are

@@ -365,3 +365,10 @@ def test_a_january_rumour_is_never_settled_by_an_undated_or_summer_move():
     for when in ("2027-01-14", "2027-01", "2027", "2026-11-03"):
         assert classify(row, {"status": "moved", "joined_club": "Arsenal",
                               "move_date": when, "evidence": "e"})[0] == "completed", when
+
+
+def test_the_last_month_of_the_calendar_does_not_crash():
+    """A model's nonsense date must not stop a run before it saves its results."""
+    from outcome.detect import _date_span
+    assert [d.isoformat() for d in _date_span("9999-12")] == ["9999-12-01", "9999-12-31"]
+    assert [d.isoformat() for d in _date_span("2028-02")] == ["2028-02-01", "2028-02-29"]

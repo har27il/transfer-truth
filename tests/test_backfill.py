@@ -117,3 +117,17 @@ def test_examined_non_transfer_posts_leave_the_backfill_queue():
     assert len(batch) == 2 and stats["non_transfer"] == 2
     again, _, remaining2 = backfill.backfill(conn, "2020-01-01", dry_run=True)
     assert again == [] and remaining2 == 0            # queue actually advanced
+
+
+def test_posts_the_filters_drop_do_not_block_the_queue():
+    """They get no verdict on purpose (a fixed rule can recover them), so left in the batch
+    they would be the oldest posts on every dispatch and nothing behind them would run."""
+    conn = _conn()
+    old = _post("http://x/old", "I was close to joining Liverpool in 2016 - Mbappe")
+    women = _post("http://x/wsl", "Chelsea Women sign striker in WSL deal")
+    for post in (old, women, _post("http://x/live", "Tonali to Spurs here we go")):
+        store.add_post(conn, post)
+    batch, stats, remaining = backfill.backfill(conn, "2020-01-01", limit=1,
+                                                analyze_fn=lambda _text: dict(GOOD))
+    assert [p["url"] for p in batch] == ["http://x/live"]
+    assert stats["claims"] == 1 and remaining == 0
