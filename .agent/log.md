@@ -180,3 +180,5 @@ One entry per task: date, commit, what changed, how it was verified.
 - **Not a bug:** Inter Miami counted for Inter Milan only in a made-up club list. The ledger names Inter Miami,
   so the real data gets it right.
 - **Verified:** `pytest -q`; each fix undone in turn makes its test fail; `checks/site.py`, 12 browser runs.
+- **/code-review:** 2 findings, both fixed with tests that fail without the fix: one refused save stopped a tab
+  from seeing calls made in another; a short perfect quiz replaced a longer perfect one.

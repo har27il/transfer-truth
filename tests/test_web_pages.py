@@ -26,7 +26,7 @@ const el = s => els[s] ??= { innerHTML: "", dataset: {}, style: {}, scrollLeft: 
   classList: { toggle() {}, contains: () => true, remove() {} }, addEventListener() {}, getBoundingClientRect: () => ({ top: 0, bottom: 0, height: 0 }),
   get lastElementChild() { return { matches: () => false }; } };
 const ctx = vm.createContext({ console, URL, process, location: { hash: "" }, innerWidth: 1000, innerHeight: 800, scrollY: 0, scrollTo() {},
-  history: {}, setTimeout() {}, clearTimeout() {}, addEventListener: (k, f) => on[k] = f, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { if (saved.full) throw new Error("full"); store[k] = v; } },
+  history: {}, setTimeout() {}, clearTimeout() {}, addEventListener: (k, f) => on[k] = f, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { if (saved.full === true || saved.full === k) throw new Error("full"); store[k] = v; } },
   document: { querySelector: s => s == "nav [aria-current]" ? null : el(s), querySelectorAll: () => [], addEventListener() {} } });
 vm.runInContext(`Date.now = () => ${Date.parse(now)}`, ctx);
 const run = f => vm.runInContext(fs.readFileSync(web + "/" + f, "utf8"), ctx, { filename: f });
@@ -231,14 +231,22 @@ def test_every_page_warns_when_the_browser_will_not_save():
 
 
 @needs_node
+def test_one_refused_save_does_not_lose_calls_made_in_another_tab():
+    act = """localStorage.setItem("tt-calls", '{"other|Tab":"y2026-12-27"}'); setCall("ann-example|Arsenal", "y"); [[...unsaved].join(), localStorage.getItem("tt-calls")].join("|")"""
+    refused, kept = draw(sample(), ["calls"], {"full": "tt-me", "act": act})["act"].split("|", 1)
+    assert refused == "tt-me" and set(json.loads(kept)) == {"other|Tab", "ann-example|Arsenal"}
+
+
+@needs_node
 def test_the_quiz_score_is_out_of_the_questions_asked():
     act = """const run = (n, right) => { Q = { L: QALL.slice(0, 1).flatMap(q => Array(n).fill(q)), i: n, a: [] }; Q.a = Q.L.map((q, i) => i < right ? q.ok : !q.ok); const page = quiz(); keepBest(); return page + best(); };
-      me.best = 3; me.of = 4; [run(10, 7), run(10, 8), run(4, 4)].join("|")"""
+      me.best = 3; me.of = 4; [run(10, 7), run(10, 8), run(4, 4), run(10, 10), run(4, 4)].join("|")"""
     out = draw(sample(), ["calls"], {"act": act, "tt-me": json.dumps({"best": 3, "of": 4})})
     assert "Your best is 3 out of 4." in out["calls"]
-    worse, better, short = out["act"].split("|")
+    worse, better, short, longer, shorter = out["act"].split("|")
     assert "7/10" in worse and "Your best is 3 out of 4." in worse and worse.endswith("3 out of 4")
     assert "8/10" in better and "Your best" not in better and better.endswith("8 out of 10") and short.endswith("4 out of 4")
+    assert longer.endswith("10 out of 10") and shorter.endswith("10 out of 10")      # as good, but harder
 
 
 @needs_node

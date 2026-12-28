@@ -121,8 +121,8 @@ const HONEST = "Records look better than they are: we have checked far more fini
 
 /* ---------- what is yours: kept in this browser only ---------- */
 const load = k => { try { const v = JSON.parse(localStorage.getItem(k)); return v && typeof v == "object" ? v : {}; } catch { return {}; } };
-let unsaved = false;      // this browser refused to store something: say so on every page
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { unsaved = true; } };
+const unsaved = new Set();      // what this browser last refused to store: say so on every page
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); unsaved.delete(k); } catch { unsaved.add(k); } };
 const me = load("tt-me"), my = load("tt-calls");
 if (me.club) me.club = clubNow(String(me.club));
 for (const k of Object.keys(my)) { const [id, c] = k.split("|"), to = c && `${id}|${clubNow(c)}`; if (to && to != k) { my[to] ??= my[k]; delete my[k]; } }
@@ -133,7 +133,7 @@ me.had = reportKeys; save("tt-me", me);
 const myClub = () => me.club ? CL[me.club] || blank(me.club) : null;
 const keyOf = (p, t = main(p)) => p.id + "|" + (t[0] || "");
 // Another tab may have saved something since this one opened: take that in before changing anything.
-const fresh = (k, o) => { if (unsaved) return; try { const v = JSON.parse(localStorage.getItem(k)); if (v && typeof v == "object") { Object.keys(o).forEach(x => delete o[x]); Object.assign(o, v); } } catch { } };
+const fresh = (k, o) => { if (unsaved.has(k)) return; try { const v = JSON.parse(localStorage.getItem(k)); if (v && typeof v == "object") { Object.keys(o).forEach(x => delete o[x]); Object.assign(o, v); } } catch { } };
 // A call is "y" or "n" and the day of the newest report it was made on, which says which window it was about.
 const said = k => String(my[k] ?? "")[0], saidOn = k => String(my[k]).slice(1);
 const setCall = (k, v) => { fresh("tt-calls", my); if (said(k) === v) delete my[k]; else my[k] = v + (last(byId[k.split("|")[0]]) || TODAY); save("tt-calls", my); };
@@ -153,7 +153,7 @@ const callBtns = (p, t = main(p)) => {
 };
 const yours = p => {
   const v = said(keyOf(p)), c = chance(main(p));
-  if (!v) return unsaved ? "" : "Your call is saved on this device only.";
+  if (!v) return unsaved.has("tt-calls") ? "" : "Your call is saved on this device only.";
   return `${(c >= 50 && !off(p)) == (v == "y") ? "The reporters agree with you." : "The reporters disagree with you."}${v == "y" && c < 30 ? ` If it happens, you called a ${c}% shot.` : ""} <a href="#/calls">See your calls</a>`;
 };
 
@@ -241,8 +241,8 @@ const score = () => Q.a.filter((a, i) => a == Q.L[i].ok).length;
 const best = () => `${+me.best} out of ${+me.of || 10}`;      // a quiz is shorter when we have few checked calls
 const keepBest = () => {
   fresh("tt-me", me);
-  const n = Q.L.length, s = score();
-  if (me.best == null || s / n >= me.best / (me.of || 10)) { me.best = s; me.of = n; }
+  const n = Q.L.length, s = score(), of = me.of || 10, more = s / n - me.best / of;
+  if (me.best == null || more > 0 || (more == 0 && n > of)) { me.best = s; me.of = n; }
   save("tt-me", me);
 };
 const quiz = () => {
@@ -364,7 +364,7 @@ function draw(top) {
   let [, k = "", a = ""] = location.hash.split("/");
   try { a = decodeURIComponent(a); } catch { a = ""; }
   const known = V[k] ? k : "", nl = $("nav").scrollLeft;
-  $("#m").innerHTML = (OLD ? `<p class="w old">These numbers are ${pl(Math.floor(AGE / 24), "day")} old. Our updates have stopped for now, so check the news before you trust them.</p>` : "") + (unsaved ? `<p class="w old">This browser won’t let us save anything, so your club, calls and quiz score will be gone when you leave.</p>` : "") + V[known](a);
+  $("#m").innerHTML = (OLD ? `<p class="w old">These numbers are ${pl(Math.floor(AGE / 24), "day")} old. Our updates have stopped for now, so check the news before you trust them.</p>` : "") + (unsaved.size ? `<p class="w old">This browser won’t let us save anything, so your club, calls or quiz score may be gone when you leave.</p>` : "") + V[known](a);
   const on = { club: "clubs", player: LEAD.includes(byId[a]) ? "stories" : "rumours", reporter: "trust", story: "stories" }[known] ?? known;
   $("nav").innerHTML = NAV.map(n => `<a href="#/${n[0]}"${n[0] == on ? ' aria-current="page"' : ""}>${n[1]}</a>`).join("");
   $("nav").scrollLeft = nl;
