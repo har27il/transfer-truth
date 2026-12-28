@@ -92,7 +92,7 @@ def aka(clubs):
 
 
 def destinations(claims, clubs, reliability, pop_weight, today):
-    """([[club, chance]], loose, shut), likeliest first; the last two are described at the top. Each club is measured on its own reports, so a
+    """([[club, chance]], loose, shut), likeliest first but any ruled out last; `loose` and `shut` are described at the top. Each club is measured on its own reports, so a
     denial about one club does not drag down another. What crosses over:
       - a denial naming no club, or the club he is at ("Boro insist he is not for sale"),
         counts against every club. Good news about staying (a new contract) is dropped;
@@ -137,7 +137,7 @@ def destinations(claims, clubs, reliability, pop_weight, today):
             if all(denied(c) for c in own + against if day(c) == newest):
                 shut.append(club)
             out.append((m["percent"], newest, club))
-    return [[club, pct] for pct, _, club in sorted(out, key=lambda x: (x[0], x[1]), reverse=True)], loose, shut
+    return [[club, pct] for pct, _, club in sorted(out, key=lambda x: (x[2] not in shut, x[0], x[1]), reverse=True)], loose, shut
 
 
 def players(rows, conn, clubs, reliability, pop_weight, today):

@@ -184,8 +184,38 @@ def test_calls_on_rumours_that_ended_are_still_listed():
     data["done"] = [{"n": "Sandro Tonali", "f": "Newcastle United", "t": "Tottenham Hotspur", "d": ""}]
     calls = {"sandro-tonali|Tottenham Hotspur": "y", "sandro-tonali|Arsenal": "n", 'x<b>|<">': "y"}
     html = draw(data, ["calls"], {"tt-calls": json.dumps(calls)})["calls"]
-    assert "Nothing yet" not in html and html.count("He signed") == 1 and html.count("No longer in the news") == 2
+    assert "Nothing yet" not in html and html.count("He signed") == 1 and html.count("No longer in the news") == 1 and html.count("Joined Tottenham Hotspur") == 1
     assert "X&lt;b&gt;" in html and "X<b>" not in html and '<">' not in html
+
+
+@needs_node
+def test_an_old_call_says_what_became_of_him():
+    data = sample()
+    data["done"] = [{"n": "Morgan Rogers", "f": "Aston Villa", "t": "Chelsea", "d": "2026-12-20"},
+                    {"n": "Bad Club", "f": "Leeds", "t": "<i>Hull", "d": ""}]
+    data["players"] = [player("nico-paz", [["Chelsea", 15]], ("interest", "Chelsea"), shut=[]),
+                       player("phil-foden", [["Chelsea", 40]], ("denied", "Chelsea"), shut=["Chelsea"])]
+    calls = {"morgan-rogers|Arsenal": "n", "morgan-rogers|": "y", "nico-paz|Arsenal": "y", "phil-foden|Arsenal": "y", "bad-club|Arsenal": "y"}
+    html = draw(data, ["calls"], {"tt-calls": json.dumps(calls)})["calls"]
+    assert html.count("Joined Chelsea, 20 Dec") == 2 and html.count("Now linked with Chelsea") == 1 and html.count("Still in the news") == 1
+    assert "Joined &lt;i&gt;Hull" in html and "<i>Hull" not in html
+    assert "No longer in the news" not in html and "have ended" not in html
+
+
+@needs_node
+def test_a_ruled_out_number_says_so_wherever_it_is_shown():
+    data = sample()
+    data["players"] = [player("just-off", [["Arsenal", 40]], ("denied", "Arsenal"), ("agreement", "Arsenal"), loose="Arsenal", shut=["Arsenal"]),
+                       player("half-off", [["Chelsea", 15], ["Arsenal", 41]], ("interest", "Chelsea"), ("denied", "Arsenal"), loose="Chelsea", shut=["Arsenal"])]
+    pages = {k: v for k, v in draw(data, None, {"tt-me": json.dumps({"club": "Arsenal"})}).items() if isinstance(v, str)}
+    seen = 0
+    for name, html in pages.items():
+        for m in re.finditer(r"(?<![\w:])4[01]%", html):
+            seen += 1
+            assert re.search("ruled out|rules it out", html[max(0, m.start() - 160):m.end() + 110], re.I), (name, html[m.start() - 60:m.end() + 110])
+    assert seen >= 8
+    assert "Will Off join Arsenal" in pages["player/just-off"] and "Will Off join Chelsea" in pages["player/half-off"]
+    assert "15%, ruled out" not in "".join(pages.values())
 
 
 @needs_node

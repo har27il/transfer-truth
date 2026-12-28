@@ -161,4 +161,7 @@ One entry per task: date, commit, what changed, how it was verified.
   reports we did not count shown with a percentage; a move just ruled out still called "Possible"; late
   "updates have stopped" warning on older data; ended calls vanishing; blank page if a data file is missing.
   The sixth is merge timing: the daily run on main can make `web/feed.html` conflict; keep this branch's.
+- **Re-check of those fixes (same tab, 4e95e77):** one important gap, now fixed with tests that fail on that
+  commit: a player with a live rumour was filed as "Ruled out" when a different club was ruled out. Also
+  "ruled out" now appears wherever such a number is shown, and old calls say what became of the player.
 - **Not proven:** Cloudflare's own handling of `_headers` and `feed.html`, and the run on GitHub.

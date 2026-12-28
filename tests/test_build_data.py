@@ -194,6 +194,16 @@ def test_a_club_is_shut_when_its_newest_report_rules_it_out(world):
         "Off Now": ["Arsenal"], "Back On": [], "Disputed": [], "Not For Sale": ["Arsenal"]}
 
 
+def test_a_club_still_possible_comes_before_one_ruled_out(world):
+    world.claim("Two Clubs", "Leeds", "Arsenal", "agreement", 2)
+    world.claim("Two Clubs", "Leeds", "Arsenal", "denied", 1)
+    world.claim("Two Clubs", "Leeds", "Chelsea", "interest", 0)
+    [p] = world.build()["players"]
+    chances = dict(p["to"])
+    assert p["shut"] == ["Arsenal"] and chances["Arsenal"] > chances["Chelsea"]      # the number alone would put Arsenal first
+    assert [c for c, _ in p["to"]] == ["Chelsea", "Arsenal"]
+
+
 def test_other_spellings_lead_to_the_one_shown_and_never_to_a_different_club(world):
     world.claim("Ann Example", "Monaco", "Dundee", "talks")
     world.deals = [_deal("1", "One", "AS Monaco", "Dundee United")]
