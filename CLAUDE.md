@@ -51,10 +51,10 @@ layer — it's a straight line, not a graph, and that's correct for what it does
 5. *(dispatch-only)* `python ingest/backfill.py` if `backfill_since` passed
 6. `python ingest/bridge.py` — proposes new `deals.csv` rows as `verified=auto`
 7. *(skipped on backfill dispatches)* `python outcome/apply.py` — Wikipedia positive-evidence resolution
-8. `scoring/score.py` → `site/build_leaderboard.py` → `site/build_feed.py`
+8. `scoring/score.py` → `site/build_leaderboard.py` → `site/build_feed.py` → copy both pages to `web/` (Cloudflare serves it, see `wrangler.jsonc`)
 9. Secret guard: `git grep` for `nvapi-` pattern (excluding `.github`), fails loud if found
 10. Commit-on-change: stages exactly `ground-truth/deals.csv`, `ground-truth/journalist_claims.csv`,
-    `docs/`, `scoring/leaderboard.json` → commits as `transfer-bot` → rebase → push
+    `docs/`, `web/`, `scoring/leaderboard.json` → commits as `transfer-bot` → rebase → push
 
 **LangGraph: evaluated, not adopted.** No LLM call here decides its own next step —
 both call sites (see Observability) are one-shot calls with deterministic retry, not
