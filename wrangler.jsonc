@@ -1,0 +1,11 @@
+{
+  // Cloudflare settings: serve web/ as plain files. No code runs and no secrets belong here (public repo).
+  "$schema": "https://developers.cloudflare.com/schemas/wrangler/config-schema.json",
+  "name": "transfer-truth",
+  "compatibility_date": "2026-12-28",
+  "assets": { "directory": "./web" },
+  // No public address at all until the Cloudflare Access login is on. Then set this to true for the
+  // private test address. The real address is added at go-live.
+  "workers_dev": false,
+  "preview_urls": false
+}
