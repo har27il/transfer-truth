@@ -5,9 +5,15 @@ how long until it isn't. Wrong here = the site confidently lies about the one
 fact every visitor can check against the news, so the boundaries get tested
 explicitly: the instant a window opens, the instant it shuts, and the gap.
 """
+import json
+import re
+import shutil
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "site"))
 
@@ -66,6 +72,22 @@ def test_countdown_js_targets_the_same_instant_as_the_server_render():
     js = windows.countdown_js(at(2026, 9, 8))
     assert "2027-01-01T00:00:00Z" in js
     assert "tt-window" in js
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not available")
+def test_an_old_page_still_tells_the_truth_after_the_window_opens_and_shuts():
+    """A page built on 28 Dec said "Winter opens in 4 days" on 1 Jan until the next rebuild.
+    The script must agree with the server render at every later moment, however old the page is."""
+    built = at(2026, 12, 28)
+    moments = [at(2026, 12, 28, 1), at(2026, 12, 31, 18), at(2027, 1, 1), at(2027, 1, 1, 3), at(2027, 1, 20),
+               at(2027, 2, 1, 22), at(2027, 2, 1, 23), at(2027, 3, 1)]
+    js = re.sub(r"</?script>", "", windows.countdown_js(built))
+    program = (f"const out=[];for(const now of {[int(m.timestamp() * 1000) for m in moments]}){{"
+               "Date.now=()=>now;const e={innerHTML:'BAKED'};globalThis.document={getElementById:()=>e};"
+               f"{js};out.push(e.innerHTML)}}console.log(JSON.stringify(out))")
+    out = subprocess.run(["node", "-e", program], check=True, stdin=subprocess.DEVNULL,
+                         capture_output=True, text=True).stdout
+    assert json.loads(out) == [windows.dateline(m) for m in moments]
 
 
 # --- one calendar: the tables must agree (TODOS 0d maintenance) ------------------------

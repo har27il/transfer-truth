@@ -15,6 +15,7 @@ When the table runs out, state() returns next_open=None and the dateline degrade
 to a bare "Window closed" rather than inventing a date. Do not guess future
 windows here -- a countdown to a made-up date is worse than no countdown.
 """
+import json
 from collections import namedtuple
 from datetime import datetime, timezone
 
@@ -83,28 +84,27 @@ def dateline(now=None):
 def countdown_js(now=None):
     """Client-side refresh of the dateline cell. Recomputes once on load -- no
     ticking timer (DESIGN.md motion: a credibility product doesn't bounce), and
-    day granularity means a seconds clock would show nothing anyway."""
-    st = state(now)
-    if st.phase == "open":
-        target, tmpl = _iso(st.next_open or _closes_of(st.key)), f"{st.label} window open &middot; %D% %U% to deadline"
-    elif st.next_open is not None:
-        target, tmpl = _iso(st.next_open), f"Window closed &middot; {st.next_label} opens in %D% %U%"
-    else:
+    day granularity means a seconds clock would show nothing anyway.
+
+    Carries every remaining change, not just the next one: a page built before a
+    window opens must still read correctly after it opens, or shuts."""
+    now = now or datetime.now(UTC)
+    steps = []
+    for _key, label, opens, closes in WINDOWS:
+        steps.append((opens, f"Window closed &middot; {label} opens in %D% %U%"))
+        steps.append((closes, f"{label} window open &middot; %D% %U% to deadline"))
+    steps = [[_iso(until), text] for until, text in steps if now < until]
+    if not steps:
         return ""
     return (
         "<script>(function(){var e=document.getElementById('tt-window');if(!e)return;"
-        f"var t=Date.parse('{target}'),d=Math.ceil((t-Date.now())/864e5);"
-        "if(!(d>0))return;"
-        f"e.innerHTML='{tmpl}'.replace('%D%',d).replace('%U%',d===1?'day':'days');"
+        f"var s={json.dumps(steps)},n=Date.now(),i=0;"
+        "while(i<s.length&&Date.parse(s[i][0])<=n)i++;"
+        "if(i===s.length){e.innerHTML='Window closed';return;}"
+        "var d=Math.ceil((Date.parse(s[i][0])-n)/864e5);"
+        "e.innerHTML=s[i][1].replace('%D%',d).replace('%U%',d===1?'day':'days');"
         "})();</script>"
     )
-
-
-def _closes_of(key):
-    for k, _label, _opens, closes in WINDOWS:
-        if k == key:
-            return closes
-    return None
 
 
 def _iso(dt):
