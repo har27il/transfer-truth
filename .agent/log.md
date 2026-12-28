@@ -108,3 +108,14 @@ One entry per task: date, commit, what changed, how it was verified.
   main: `countdown_js()` keeps "Winter opens in N days" from the opening moment until the next
   rebuild. SonarCloud's duplication failure is accepted: `web/` is a copy of `docs/`.
 - **At go-live:** remove `X-Robots-Tag: noindex` from `web/_headers`.
+
+## 2026-12-28: window countdown on an old page (branch fix/window-countdown)
+
+- **Changed:** `countdown_js()` in `site/windows.py` now carries every remaining opening and
+  deadline, so a page built in December reads "Winter window open" from 1 January, and
+  "Window closed" after 1 February, without waiting for a rebuild.
+- **Verified:** new test runs the script in node at 8 moments and compares it with the server
+  render; it failed on the old code and passes now. `pytest -q` 365 passed, 4 skipped. Both
+  built pages checked in Chrome with the clock moved to 30 Dec, 1 Jan and 2 Feb.
+- **Not included:** rebuilt pages. The next daily update writes them; a local build is demo data.
+- PR #9 (Cloudflare step 1) was squash-merged as b448092.
