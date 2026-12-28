@@ -26,8 +26,8 @@ def _deal(did, player, frm, to, outcome="completed", window="2026-summer", day="
             "outcome": outcome, "outcome_date": day, "verified": verified, "notes": notes}
 
 
-def _report(did, source, day, stage, verified="YES"):
-    return {"deal_id": did, "source_name": source, "claim_date": day, "stage": stage, "verified": verified}
+def _report(did, source, day, stage, verified="YES", quote="B Town want him"):
+    return {"raw_quote": quote, "deal_id": did, "source_name": source, "claim_date": day, "stage": stage, "verified": verified}
 
 
 class World:
@@ -36,12 +36,12 @@ class World:
         self.deals, self.claims, self.n = [], [], 0
         monkeypatch.setattr(build_feed, "DEALS", self.path)
 
-    def post(self, title, days_ago=1, url=None, summary="", source="BBC Sport"):
+    def post(self, title, days_ago=1, url=None, summary="", source="BBC Sport", published=None):
         self.n += 1
         url = url or f"https://example.com/{self.n}"
         when = datetime(2026, 12, 28, 9, tzinfo=timezone.utc) - timedelta(days=days_ago)
         store.add_post(self.conn, {"url": url, "source": source, "title": title, "summary": summary,
-                                   "published": format_datetime(when)})
+                                   "published": published or format_datetime(when)})
         return url
 
     def claim(self, player, frm, to, stage, days_ago=1, title="A headline", source="BBC Sport", url=None):
@@ -119,6 +119,29 @@ def test_a_deal_agreed_elsewhere_ends_the_earlier_rumour_but_mere_talks_do_not(w
     assert to["Dispute Example"] == [["Arsenal", 99], ["Chelsea", 80]]
 
 
+def test_a_report_naming_no_club_only_counts_when_it_can_mean_one_club(world):
+    world.claim("Ruled Out", "Leeds", "Arsenal", "denied", 8)
+    world.claim("Ruled Out", "Leeds", "Chelsea", "interest", 8)
+    world.claim("Ruled Out", "Leeds", None, "agreement", 3)          # must be Chelsea
+    world.claim("Two Open", "Leeds", "Arsenal", "interest", 8)
+    world.claim("Two Open", "Leeds", "Chelsea", "talks", 8)
+    world.claim("Two Open", "Leeds", None, "agreement", 3)           # could be either
+    world.claim("None Open", "Leeds", "Arsenal", "denied", 8)
+    world.claim("None Open", "Leeds", None, "agreement", 3)          # somebody else
+    to = {p["n"]: p["to"] for p in world.build()["players"]}
+    assert to["Ruled Out"] == [["Chelsea", 80], ["Arsenal", 2]]
+    assert to["Two Open"] == [["Chelsea", 35], ["Arsenal", 15]]
+    assert to["None Open"] == [[None, 80], ["Arsenal", 2]]
+
+
+def test_an_agreement_that_fell_through_does_not_end_the_other_rumours(world):
+    world.claim("Back On", "Leeds", "Arsenal", "talks", 8)
+    world.claim("Back On", "Leeds", "Chelsea", "agreement", 6)
+    world.claim("Back On", "Leeds", "Chelsea", "denied", 1)
+    [p] = world.build()["players"]
+    assert ["Arsenal", 35] in p["to"] and len(p["to"]) == 2
+
+
 def test_one_entry_per_player_across_a_window_changeover(world):
     world.claim("Ann Example", "Leipzig", "Arsenal", "interest", 5)
     world.claim("Ann Example", "Leipzig", "Arsenal", "talks", 1)
@@ -156,12 +179,18 @@ AUTO = "[auto] player joined Leeds - the rumoured destination"
 
 @pytest.mark.parametrize("notes, expected", [
     ("Signed on deadline day", "2026-07-20"),                                        # hand-written
-    (AUTO + ' (move_date 2026-07-11) | "Signed in July 2026"', "2026-07-11"),
+    (AUTO + ' (move_date 2026-07-11) | "He signed in July 2026"', "2026-07-11"),
     (AUTO + ' (move_date 2026-07) | "Signed in July 2026"', ""),                     # month only
     (AUTO + " | On 17 July 2026, he signed until 30 June 2030.", "2026-07-17"),
     (AUTO + " | In July 2026, he signed a five-year deal.", ""),
     (AUTO + " | He will leave on 30 June 2026, upon the expiry of his contract.", ""),
     (AUTO + " | Released on 1 July 2026, he signed on 9 July 2026.", ""),            # which one?
+    (AUTO + " | On 2 July 2026, the clubs agreed a deal and he signed.", ""),        # agreed, not signed
+    (AUTO + " | On 2 July 2026, it was said he would be leaving. He joined later.", ""),
+    (AUTO + " | Leeds presented him on 2 July 2026.", ""),
+    (AUTO + ' (move_date 2027-01-01) | "He joined on a free"', ""),                  # still ahead
+    (AUTO + " | He signed on 9 July 2025.", ""),                                     # last season
+    (AUTO + ' (move_date 2025-07-09) | "He signed"', ""),
     (AUTO + " | On 2nd July 2026, he signed.", "2026-07-02"),
     (AUTO + " | Under contract until 30 June 2026, he then signed.", ""),
     (AUTO + " | On 25 July 2026, he signed.", ""),                                   # after we checked
@@ -176,6 +205,8 @@ def test_done_needs_a_checked_row_except_in_the_newest_window(world):
                    _deal("2", "Unchecked Old", "A Town", "B Town", verified="auto"),
                    _deal("3", "Unchecked New", "A Town", "B Town", window=WIN, verified="auto"),
                    _deal("4", "Collapsed Old", "A Town", "B Town", outcome="collapsed"),
+                   _deal("6", "Her Example", "A Town", "B Town", window=WIN, verified="auto",
+                         notes="[auto] | She joined Women's Super League club B Town."),
                    _deal("5", "Too Old", "A Town", "B Town", window="2025-summer")]
     assert {d["n"] for d in world.build()["done"]} == {"Checked Old", "Unchecked New"}
 
@@ -205,13 +236,40 @@ def test_an_unknown_announcement_day_earns_no_credit(world):
                    _deal("2", "Club Said So", "A Town", "B Town", notes=AUTO + " | In July 2026, he signed."),
                    _deal("3", "Two Dates", "A Town", "B Town",
                          notes=AUTO + " | Agreed on 2nd June 2026, he signed on 9 July 2026.")]
+    world.deals.append(_deal("4", "Pre-agreed", "A Town", "B Town", day="2026-12-28", window=WIN,
+                             notes=AUTO + ' (move_date 2027-01-01) | "He will join on 1 January 2027."'))
+    world.deals.append(_deal("5", "Late Word", "A Town", "B Town", notes=AUTO + " | In July 2026, he signed."))
     world.claims = [_report("1", "Paper", "2026-07-10", "talks"),
+                    _report("5", "Paper", "2026-07-22", "here_we_go"),        # we knew by the 20th
+                    _report("5", "Club", "2026-07-25", "official", verified="auto"),
+                    _report("4", "Paper", "2026-12-30", "here_we_go"),        # already public by then
                     _report("2", "Paper", "2026-07-04", "talks"),
                     _report("2", "Paper", "2026-07-08", "talks"),
                     _report("2", "Club", "2026-07-06", "official", verified="auto"),
                     _report("3", "Paper", "2026-06-20", "advanced")]
     [r] = world.build()["reporters"]
-    assert [(c[1], c[0]) for c in r["calls"]] == [("Club Said So", "2026-07-04")] and r["ann"] == 2
+    assert [(c[1], c[0]) for c in r["calls"]] == [("Club Said So", "2026-07-04")] and r["ann"] == 3
+
+
+def test_a_reporter_is_only_judged_on_the_club_they_named(world):
+    """The ledger files every report under the club he finally joined. Newcastle's agreed deal
+    for a player who then joined Aston Villa is not a correct call."""
+    world.claim("Live Example", "Leipzig", "Arsenal", "talks")
+    world.deals = [_deal("1", "One", "A Town", "Aston Villa"), _deal("2", "Two", "A Town", "Manchester United"),
+                   _deal("3", "Three", "A Town", "Tottenham Hotspur", outcome="collapsed"),
+                   _deal("4", "Four", "A Town", "Manchester City", outcome="unknown")]
+    q = lambda did, src, quote: _report(did, src, "2026-07-01", "talks", quote=quote)
+    world.claims = [q("1", "Wrong", "Newcastle agree deal for One"), q("1", "Right", "Villa want One"),
+                    q("2", "Wrong", "Manchester City close in on Two"), q("2", "Right", "Man Utd target Two"),
+                    q("3", "Wrong", "Three set to leave"), q("3", "Right", "Spurs bid for Three")]
+    [r] = world.build()["reporters"]
+    assert (r["n"], r["hit"], r["miss"]) == ("Right", 2, 1)
+
+
+def test_british_summer_time_is_not_read_as_utc(world):
+    world.claim("Live Example", "Leipzig", "Arsenal", "talks")
+    world.post("Summer story", published="Mon, 03 Aug 2026 09:00:00 BST")
+    assert {n["t"]: n["d"] for n in world.build()["news"]}["Summer story"] == "2026-08-03T08:00Z"
 
 
 def test_news_is_newest_first_plain_text_and_safe_links_only(world):

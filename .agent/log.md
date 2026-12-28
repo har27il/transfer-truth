@@ -125,7 +125,7 @@ One entry per task: date, commit, what changed, how it was verified.
 - **Changed:** `site/build_data.py` writes `web/data.js` (live rumours, finished moves, reporter
   records, news) in the daily update. No page reads it yet. The feed's filters moved into
   `build_feed.load_live` so both use the same list. Lauren Davidson (deal 512) is excluded.
-- **Verified:** `pytest -q` 392 passed, 4 skipped. 37 guards removed in turn, 37 caught. The
+- **Verified:** `pytest -q` 402 passed, 4 skipped. Every guard was removed in turn and caught. The
   current feed built from the same store before and after is identical. The data file was built
   from 999 real reports in the ledger: 15 live players, 101 finished moves.
 - **Not proven:** the run on GitHub, whose store also holds posts that made no rumour.
@@ -133,3 +133,9 @@ One entry per task: date, commit, what changed, how it was verified.
   staying raised his chance of leaving; old rumours stayed when the market went quiet; calls got
   credit when the announcement day was unknown; a player appeared twice across a window change;
   a deal agreed elsewhere left the old club at 80%; the leaked-key check skipped brand-new files.
+- **Independent review (fresh tab, 0fb3109):** 5 important and 4 minor findings, all fixed; the new
+  tests failed 12 times on the old code. A report naming no club could override a club's denial;
+  a collapsed agreement removed rival clubs; reporters got credit for clubs they never named;
+  agreement days and future dates were shown as signing days; women's signings, last season's
+  dates and "BST" times could slip in. The ledger has no per-report club, so a call now counts
+  only if its headline names the club. `scoring/score.py` has the same weakness (not changed).

@@ -32,7 +32,8 @@ import build_feed
 from ground_truth import trusted
 from ingest import cluster, meter, store
 from ingest.exclude import is_known_non_player, is_non_player
-from outcome.detect import WINDOW_BOUNDS, display_club, normalize_move_date, same_club, window_for
+from outcome.detect import (WINDOW_BOUNDS, _ALIASES, display_club, normalize_move_date,
+                            outside_window, same_club, window_for)
 from stagemap import STAGE_P
 
 OUT = ROOT / "web" / "data.js"
@@ -76,33 +77,44 @@ class Clubs:
 
 def destinations(claims, clubs, reliability, pop_weight, today):
     """[[club, chance]], likeliest first. Each club is measured on its own reports, so a
-    denial about one club does not drag down another. Three kinds of report cross over:
-      - one naming no club counts for every club;
-      - a denial naming the club he is at ("Boro insist he is not for sale") does too, but
-        good news about staying (a new contract) is never evidence of a move, so it is dropped;
-      - once another club has agreed a deal, earlier reports no stronger than that are dead."""
+    denial about one club does not drag down another. What crosses over:
+      - a denial naming no club, or the club he is at ("Boro insist he is not for sale"),
+        counts against every club. Good news about staying (a new contract) is dropped;
+      - good news naming no club counts only when it can mean just one club: the one still
+        open, or an unnamed one if every named club has been ruled out;
+      - once another club has agreed a deal that still stands, earlier reports no stronger
+        than that are dead."""
     home = cluster.provisional(claims, "from_club")
-    general, by_club = [], defaultdict(list)
+    day, p = (lambda c: c.get("claim_date") or ""), (lambda c: c.get("implied_p") or 0.0)
+    denied = lambda c: c.get("stage") == "denied"
+    against, unnamed, by_club = [], [], defaultdict(list)
     for c in claims:
         to = c.get("to_club")
         if to and not same_club(to, home):
             by_club[clubs(to)].append(c)
-        elif not to or c.get("stage") == "denied":
-            general.append(c)
-    day, p = (lambda c: c.get("claim_date") or ""), (lambda c: c.get("implied_p") or 0.0)
-    agreed = [(club, c) for club, own in by_club.items() for c in own if c.get("stage") in meter.AGREED_STAGES]
+        elif denied(c):
+            against.append(c)
+        elif not to:
+            unnamed.append(c)
+    agreed = [(club, c) for club, own in by_club.items() for c in own
+              if c.get("stage") in meter.AGREED_STAGES
+              and not any(denied(d) and day(d) >= day(c) for d in own)]
     for club, own in list(by_club.items()):
         own[:] = [c for c in own if not any(other != club and day(c) and day(a) > day(c) and p(a) >= p(c)
                                             for other, a in agreed)]
         if not own:
             del by_club[club]
-    if not by_club:
-        by_club[None] = []
+    still_open = [club for club, own in by_club.items()
+                  if not any(denied(c) and day(c) == max(map(day, own)) for c in own)]
+    if len(still_open) == 1:
+        by_club[still_open[0]] += unnamed
+    elif not still_open and (unnamed or not by_club):
+        by_club[None] = unnamed
     out = []
     for club, own in by_club.items():
-        m = meter.deal_probability(own + general, reliability, pop_weight, today)
+        m = meter.deal_probability(own + against, reliability, pop_weight, today)
         if m:
-            out.append((m["percent"], max(map(day, own + general)), club))
+            out.append((m["percent"], max(map(day, own + against)), club))
     return [[club, pct] for pct, _, club in sorted(out, key=lambda x: (x[0], x[1]), reverse=True)]
 
 
@@ -137,45 +149,63 @@ _FULL_DATE = re.compile(r"(?<!until )\b(\d{1,2})(?:st|nd|rd|th)? (January|Februa
                         r"September|October|November|December) (20\d\d)\b")
 
 
-def evidence_days(row):
-    """Every full date in a machine row's quote that could be the move, oldest first. None from a
-    quote about a contract ending or a future move, and none after the day we checked."""
-    notes = row.get("notes") or ""
-    if re.search(r"\bwill\b|\bexpir", notes):
-        return []
+def _possible(day, row):
+    """Could the move have happened that day? Not after we checked, and not in another season."""
+    return bool(day) and day <= (row.get("outcome_date") or "") and not outside_window(day, row.get("window"))
+
+
+def _dates_in(text):
     days = []
-    for parts in _FULL_DATE.findall(notes):
+    for parts in _FULL_DATE.findall(text):
         try:
             days.append(datetime.strptime(" ".join(parts), "%d %B %Y").date().isoformat())
         except ValueError:
             continue
-    return sorted(d for d in days if d <= (row.get("outcome_date") or ""))
+    return days
+
+
+def evidence_days(row):
+    """Every full date in a machine row's quote that could be the move or its announcement,
+    oldest first. None from a quote about a contract ending or a future move."""
+    notes = row.get("notes") or ""
+    if re.search(r"\bwill\b|\bexpir", notes):
+        return []
+    return sorted(d for d in _dates_in(notes) if _possible(d, row))
+
+
+_SIGNED = re.compile(r"\b(?:signed|joined|completed|returned|moved)\b", re.I)
+_ONLY_AGREED = re.compile(r"\b(?:agreed|agreement|would|announced that)\b", re.I)
 
 
 def signed_on(row):
     """The day a move really happened, or "". A machine row's outcome_date is only the day we
-    checked, so read its evidence instead, and only when that is unambiguous: a full move date,
-    or a quote naming exactly one possible day. A hand-written row's date is the real one."""
+    checked, so read its evidence instead, and only when that is unambiguous: one possible day,
+    in words that say he signed, not that a deal was agreed. A hand-written row's date is the
+    real one."""
     notes = row.get("notes") or ""
     if "[auto]" not in notes:
         return row.get("outcome_date") or ""
+    quote = notes.split("|", 1)[1] if "|" in notes else ""
+    if _ONLY_AGREED.search(quote) or not _SIGNED.search(quote):
+        return ""
     moved = re.search(r"\(move_date ([^)]+)\)", notes)
     if moved:
         day = normalize_move_date(moved[1]) or ""
-        return day if len(day) == 10 else ""
+        return day if len(day) == 10 and _possible(day, row) else ""
     days = evidence_days(row)
     return days[0] if len(days) == 1 else ""
 
 
 def finished(deals, clubs, today):
     """Completed moves in the last two windows, newest first. Older window: only rows a person
-    has checked. Newest window: machine-found ones too, exactly as the current page shows them."""
+    has checked. Newest window: machine-found ones too, so January moves show the day we find them.
+    A machine row's quote can give away a women's signing that the list of names misses."""
     known = sorted((w for w, (opens, _) in WINDOW_BOUNDS.items()
                     if opens <= today or w == window_for(today)), key=lambda w: WINDOW_BOUNDS[w][0])
     shown, newest = known[-2:], known[-1:]
     out = {}
     for r in deals:
-        if r["window"] not in shown or is_known_non_player(r["player"]):
+        if r["window"] not in shown or is_known_non_player(r["player"]) or is_non_player(r["notes"])[0]:
             continue
         if trusted(r, include_auto=r["window"] in newest) != "completed":
             continue
@@ -184,9 +214,26 @@ def finished(deals, clubs, today):
     return sorted(out.values(), key=lambda d: d["d"], reverse=True)
 
 
+# Words many clubs share, so they cannot identify one: "Newcastle" is enough, "United" is not.
+_SHARED = {"united", "city", "town", "hotspur", "wanderers", "albion", "rovers", "athletic", "county",
+           "fc", "afc", "cf", "sc", "ac", "rb", "club", "hove"}
+
+
+def club_named(club, text, clubs):
+    """Does a headline name this club, in full, by nickname ("Man Utd", "Spurs") or by the part
+    of its name no other club here has ("Villa" for Aston Villa, but not "Manchester")?"""
+    text = f" {cluster.normalize_name(text)} "
+    full = cluster.normalize_name(club)
+    others = {w for k in clubs.names if not same_club(k, club) for w in cluster.normalize_name(k).split()}
+    words = {w for w in full.split() if len(w) > 3 and w not in _SHARED and w not in others}
+    nicknames = {k for k in _ALIASES if same_club(k, club)}
+    return any(f" {w} " in text for w in words | nicknames | {full})
+
+
 def reporters(deals, claims, clubs):
     """Each source's record on moves reported BEFORE they were announced, one entry per move.
-    Same trust gate as the scorer: only outcomes and reports a person has checked."""
+    Same trust gate as the scorer: only outcomes and reports a person has checked. The ledger
+    keeps the deal's club, not the report's, so a report counts only if its own words name it."""
     settled = {r["deal_id"]: r for r in deals if trusted(r)}
     official = {}
     for c in claims:
@@ -201,8 +248,10 @@ def reporters(deals, claims, clubs):
         known = [d for d in (signed_on(deal), official.get(c["deal_id"]), *evidence_days(deal)[:1]) if d]
         if happened and not known:
             continue        # we cannot tell whether this call came first, so it proves nothing
-        if stage == "official" or not day or (happened and day >= min(known)):
+        if stage == "official" or not day or (happened and day >= min(known + [deal["outcome_date"]])):
             repeats[c["source_name"]] += 1
+            continue
+        if not club_named(deal["to_club"], c["raw_quote"], clubs):
             continue
         mine = best[c["source_name"]]
         prev = mine.get(c["deal_id"])
@@ -229,7 +278,7 @@ def news(conn):
         if not web_url(r["url"]) or not r["title"] or is_non_player(text)[0]:
             continue
         try:
-            when = parsedate_to_datetime(r["published"]).astimezone(timezone.utc)
+            when = parsedate_to_datetime(re.sub(r"\bBST$", "+0100", r["published"] or "")).astimezone(timezone.utc)
         except (TypeError, ValueError):
             continue
         plain = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]*>", " ", r["summary"] or ""))).strip()
