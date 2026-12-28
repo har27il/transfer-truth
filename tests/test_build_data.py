@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "site"))
 import build_data
 import build_feed
 from ingest import cluster, store
+from outcome.detect import window_for
 from stagemap import STAGE_P
 
 TODAY = date(2026, 12, 28)
@@ -33,7 +34,7 @@ def _report(did, source, day, stage, verified="YES", quote="B Town want him"):
 class World:
     def __init__(self, tmp_path, monkeypatch):
         self.conn, self.path = store.connect(":memory:"), tmp_path / "deals.csv"
-        self.deals, self.claims, self.n = [], [], 0
+        self.deals, self.claims, self.before, self.n = [], [], (), 0
         monkeypatch.setattr(build_feed, "DEALS", self.path)
 
     def post(self, title, days_ago=1, url=None, summary="", source="BBC Sport", published=None):
@@ -58,7 +59,7 @@ class World:
             w = csv.DictWriter(f, fieldnames=list(_deal("", "", "", "")))
             w.writeheader()
             w.writerows(self.deals)
-        return build_data.build(self.conn, TODAY, self.deals, self.claims)
+        return build_data.build(self.conn, TODAY, self.deals, self.claims, self.before)
 
 
 @pytest.fixture
@@ -165,6 +166,23 @@ def test_a_new_contract_under_another_spelling_of_his_club_is_not_a_move(world):
     assert p["from"] == "AS Monaco" and p["to"] == [["Arsenal", 35]]
 
 
+def test_a_new_contract_is_not_a_move_when_the_report_adds_the_league(world):
+    world.claim("Stay Example", "Monaco", "Arsenal", "talks", 5)
+    world.claim("Stay Example", "Monaco", "Ligue 1 club AS Monaco", "agreement", 1)
+    [p] = world.build()["players"]
+    assert len(p["reports"]) == 2 and p["to"] == [["Arsenal", 35]]
+
+
+def test_a_club_disputed_on_one_day_is_still_open_for_reports_naming_no_club(world):
+    """Same rule as `shut`: two clubs are possible, so a report naming none cannot be pinned on one."""
+    world.claim("Disputed", "Leeds", "Chelsea", "talks", 1)
+    world.claim("Disputed", "Leeds", "Chelsea", "denied", 1)
+    world.claim("Disputed", "Leeds", "Arsenal", "interest", 2)
+    world.claim("Disputed", "Leeds", None, "agreement", 1)
+    [p] = world.build()["players"]
+    assert p["shut"] == [] and p["loose"] is False and dict(p["to"])["Arsenal"] == 15
+
+
 def test_the_page_is_told_where_reports_naming_no_club_were_counted(world):
     world.claim("One Open", "Leeds", "Chelsea", "interest", 18)
     world.claim("One Open", "Leeds", "Chelsea", "denied", 6)          # shut, yet its number is above 2%
@@ -209,6 +227,52 @@ def test_other_spellings_lead_to_the_one_shown_and_never_to_a_different_club(wor
     world.deals = [_deal("1", "One", "AS Monaco", "Dundee United")]
     names = world.build()["aka"]
     assert names["Monaco"] == "AS Monaco" and "Dundee United" not in names and "Dundee" not in names
+
+
+def test_a_spelling_nobody_uses_any_more_still_leads_to_the_club(world, tmp_path, monkeypatch):
+    out = tmp_path / "data.js"
+    assert build_data.known_names(out) == set()
+    world.claim("Ann Example", "Leeds", "AS Monaco", "talks")
+    out.write_text(build_data.script(world.build()), encoding="utf-8")
+    assert build_data.known_names(out) == {"Leeds", "AS Monaco"}
+    later = World(tmp_path, monkeypatch)
+    later.claim("Bob Example", "Leeds", "Monaco", "talks")
+    later.before = build_data.known_names(out)
+    data = later.build()
+    assert data["players"][0]["to"][0][0] == "Monaco" and data["aka"] == {"AS Monaco": "Monaco"}
+    out.write_text(build_data.script(data), encoding="utf-8")
+    assert "AS Monaco" in build_data.known_names(out)                 # and the day after that
+
+
+def test_a_finished_move_says_until_when_reports_were_about_it(world):
+    world.claim("Live Example", "Leipzig", "Arsenal", "talks")
+    world.deals = [_deal("1", "Checked Old", "A Town", "B Town")]
+    [d] = world.build()["done"]
+    assert d["w"] == "2026-10-01"
+    assert window_for(date(2026, 10, 1)) == "2026-summer" and window_for(date(2026, 10, 2)) == WIN
+
+
+@pytest.mark.parametrize("dies", ["write_text", "replace"])
+def test_a_run_that_dies_while_writing_leaves_the_last_good_file(tmp_path, monkeypatch, dies):
+    out, real = tmp_path / "data.js", Path.write_text
+    out.write_text("last good", encoding="utf-8")
+    calls = []
+
+    def half(path, text, **kw):
+        calls.append(path)
+        real(path, text[:3], **kw)
+        raise OSError("disk full")
+
+    def stop(*a):
+        calls.append(a)
+        raise OSError("locked")
+    if dies == "write_text":
+        monkeypatch.setattr(Path, "write_text", half)
+    else:
+        monkeypatch.setattr(build_data.os, "replace", stop)
+    with pytest.raises(OSError):
+        build_data.write(out, "const DATA={};")
+    assert calls and out.read_text(encoding="utf-8") == "last good" and [p.name for p in tmp_path.iterdir()] == ["data.js"]
 
 
 def test_the_page_is_told_when_each_window_opens_and_shuts(world):

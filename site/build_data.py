@@ -14,13 +14,15 @@ Shape (short keys keep the file small):
   players    {id, n, from, to: [[club|null, chance]], loose, shut, review, reports: [[date, source, headline, stage, url, outlet, club|null]]}
              loose: the club that reports naming none were counted for, null if "no club named", false if nobody
              shut: the clubs whose newest report rules the move out, whatever the blended chance still says
-  done       {n, f, t, d}        d is "" unless we know the real signing date
+  done       {n, f, t, d, w}     d is "" unless we know the real signing date; w is the last day a
+             report still belongs to the window he moved in, so an old move never answers a newer call
   reporters  {n, hit, miss, ann, calls: [[date, player, from, to, stage, 1|0]]}
   news       {o, t, u, d, s, k}  k marks a story that became a rumour
 """
 import csv
 import html
 import json
+import os
 import re
 import sys
 from collections import defaultdict
@@ -37,7 +39,7 @@ import windows
 from ground_truth import trusted
 from ingest import cluster, meter, store
 from ingest.exclude import is_known_non_player, is_non_player
-from outcome.detect import (WINDOW_BOUNDS, _ALIASES, display_club, normalize_move_date,
+from outcome.detect import (WINDOW_BOUNDS, _ALIASES, _DEADLINE_GRACE, display_club, normalize_move_date,
                             outside_window, same_club, window_for)
 from stagemap import STAGE_P
 
@@ -58,8 +60,9 @@ def web_url(url):
 
 
 def one_club(a, b):
-    """same_club, plus spellings that only matter for showing one name per club."""
-    plain = lambda n: re.sub(r"^AS (?=\w)", "", (n or "").replace(" and ", " & "))
+    """same_club, plus spellings that only matter for showing one name per club. The qualifier
+    goes first, or the "AS" in "Ligue 1 club AS Monaco" is not at the start."""
+    plain = lambda n: re.sub(r"^AS (?=\w)", "", display_club(n).replace(" and ", " & "))
     return same_club(plain(a), plain(b))
 
 
@@ -87,8 +90,25 @@ class Clubs:
         return next((k for k in self.names if one_club(k, name)), name)
 
 
-def aka(clubs):
-    return {name: clubs(name) for name in sorted(clubs.seen) if clubs(name) != name}
+def aka(clubs, before=()):
+    """`before`: names the last file knew. A reader may have saved one nobody uses today."""
+    return {name: clubs(name) for name in sorted(clubs.seen | set(before)) if clubs(name) != name}
+
+
+def known_names(path):
+    """Every club name in the last data file, shown or led from; empty if it cannot be read."""
+    try:
+        last = json.loads(path.read_text(encoding="utf-8").removeprefix("const DATA=").rstrip().removesuffix(";"))
+        shown = {c for p in last["players"] for c in (p["from"], *(t[0] for t in p["to"])) if c}
+        return shown | set(last.get("aka", {}))
+    except (OSError, ValueError, KeyError):
+        return set()
+
+
+def ruled_out(claims):
+    """The newest day's reports all say no. A denial and a rumour on one day is contested, not off."""
+    newest = max(c.get("claim_date") or "" for c in claims)
+    return all(c.get("stage") == "denied" for c in claims if (c.get("claim_date") or "") == newest)
 
 
 def destinations(claims, clubs, reliability, pop_weight, today):
@@ -120,8 +140,7 @@ def destinations(claims, clubs, reliability, pop_weight, today):
                                             for other, a in agreed)]
         if not own:
             del by_club[club]
-    still_open = [club for club, own in by_club.items()
-                  if not any(denied(c) and day(c) == max(map(day, own)) for c in own)]
+    still_open = [club for club, own in by_club.items() if not ruled_out(own)]
     loose = False
     if len(still_open) == 1:
         loose = still_open[0]
@@ -133,10 +152,9 @@ def destinations(claims, clubs, reliability, pop_weight, today):
     for club, own in by_club.items():
         m = meter.deal_probability(own + against, reliability, pop_weight, today)
         if m:
-            newest = max(map(day, own + against))
-            if all(denied(c) for c in own + against if day(c) == newest):
+            if ruled_out(own + against):
                 shut.append(club)
-            out.append((m["percent"], newest, club))
+            out.append((m["percent"], max(map(day, own + against)), club))
     return [[club, pct] for pct, _, club in sorted(out, key=lambda x: (x[2] not in shut, x[0], x[1]), reverse=True)], loose, shut
 
 
@@ -233,7 +251,8 @@ def finished(deals, clubs, today):
         if trusted(r, include_auto=r["window"] in newest) != "completed":
             continue
         out[cluster.deal_key(r["player"], r["window"])] = {
-            "n": r["player"], "f": clubs(r["from_club"]), "t": clubs(r["to_club"]), "d": signed_on(r)}
+            "n": r["player"], "f": clubs(r["from_club"]), "t": clubs(r["to_club"]), "d": signed_on(r),
+            "w": (WINDOW_BOUNDS[r["window"]][1] + _DEADLINE_GRACE).isoformat()}
     return sorted(out.values(), key=lambda d: d["d"], reverse=True)
 
 
@@ -322,8 +341,8 @@ def _rows(path):
         return list(csv.DictReader(f))
 
 
-def build(conn, today, deals, claims):
-    """The DATA dict, or None when the store has nothing to show."""
+def build(conn, today, deals, claims, before=()):
+    """The DATA dict, or None when the store has nothing to show. `before`: see aka()."""
     rows, _ = build_feed.load_live(conn, today)
     if rows is None:
         if not store.counts(conn)["claims"]:
@@ -340,7 +359,7 @@ def build(conn, today, deals, claims):
             clubs.add(c.get("to_club"))
     return {"updated": store.get_meta(conn, store.LAST_INGEST_KEY),
             "windows": [[label, windows._iso(opens), windows._iso(closes)] for _, label, opens, closes in windows.WINDOWS],
-            "aka": aka(clubs),
+            "aka": aka(clubs, before),
             "players": players(rows, conn, clubs, reliability, pop_weight, today),
             "done": finished(deals, clubs, today),
             "reporters": reporters(deals, claims, clubs),
@@ -352,12 +371,22 @@ def script(data):
     return "const DATA=" + json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c") + ";\n"
 
 
+def write(path, text):
+    """All or nothing: a run that dies halfway must not leave half a file for the site to serve."""
+    part = path.with_name(path.name + ".part")
+    try:
+        part.write_text(text, encoding="utf-8")
+        os.replace(part, path)
+    finally:
+        part.unlink(missing_ok=True)
+
+
 def main():
-    data = build(store.connect(), date.today(), _rows(DEALS), _rows(CLAIMS))
+    data = build(store.connect(), date.today(), _rows(DEALS), _rows(CLAIMS), known_names(OUT))
     if data is None:
         print("Nothing live in the ingest store; web/data.js left as it was.")
         return
-    OUT.write_text(script(data), encoding="utf-8")
+    write(OUT, script(data))
     print(f"Wrote {OUT.relative_to(ROOT)}  (" + ", ".join(
         f"{len(data[k])} {k}" for k in ("players", "done", "reporters", "news")) + ")")
 

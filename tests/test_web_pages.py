@@ -25,8 +25,8 @@ const out = {}, els = {}, on = {}, store = { ...saved };
 const el = s => els[s] ??= { innerHTML: "", dataset: {}, style: {}, scrollLeft: 0, clientWidth: 0, textContent: "", value: "",
   classList: { toggle() {}, contains: () => true, remove() {} }, addEventListener() {}, getBoundingClientRect: () => ({ top: 0, bottom: 0, height: 0 }),
   get lastElementChild() { return { matches: () => false }; } };
-const ctx = vm.createContext({ console, URL, location: { hash: "" }, innerWidth: 1000, innerHeight: 800, scrollY: 0, scrollTo() {},
-  history: {}, setTimeout() {}, clearTimeout() {}, addEventListener: (k, f) => on[k] = f, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => store[k] = v },
+const ctx = vm.createContext({ console, URL, process, location: { hash: "" }, innerWidth: 1000, innerHeight: 800, scrollY: 0, scrollTo() {},
+  history: {}, setTimeout() {}, clearTimeout() {}, addEventListener: (k, f) => on[k] = f, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { if (saved.full === true || saved.full === k) throw new Error("full"); store[k] = v; } },
   document: { querySelector: s => s == "nav [aria-current]" ? null : el(s), querySelectorAll: () => [], addEventListener() {} } });
 vm.runInContext(`Date.now = () => ${Date.parse(now)}`, ctx);
 const run = f => vm.runInContext(fs.readFileSync(web + "/" + f, "utf8"), ctx, { filename: f });
@@ -40,6 +40,7 @@ else {
   for (const r of all) { ctx.location.hash = "#/" + r; on.hashchange(); out[r] = el("#m").innerHTML; }
   out.answers = vm.runInContext("deal(); Q = { L: QALL, i: 0, a: [] }; QALL.map((q, i) => { Q.i = i; Q.a[i] = true; return quiz(); }).join('')", ctx);
   el("#q").value = "e"; out.search = vm.runInContext("res(), $('#res').innerHTML", ctx);
+  if (saved.act) out.act = vm.runInContext(saved.act, ctx);
   out.stage = vm.runInContext("Object.fromEntries(Object.entries(STAGE).map(([k,v])=>[k,v[1]]))", ctx);
 }
 console.log(JSON.stringify(out));
@@ -200,6 +201,68 @@ def test_an_old_call_says_what_became_of_him():
     assert html.count("Joined Chelsea, 20 Dec") == 2 and html.count("Now linked with Chelsea") == 1 and html.count("Still in the news") == 1
     assert "Joined &lt;i&gt;Hull" in html and "<i>Hull" not in html
     assert "No longer in the news" not in html and "have ended" not in html
+
+
+@needs_node
+def test_a_move_from_an_earlier_window_is_not_the_answer_to_a_newer_call():
+    data = sample()
+    data["done"] = [{"n": "Morgan Rogers", "f": "Aston Villa", "t": "Chelsea", "d": "", "w": "2026-10-01"}]
+    of = lambda call: draw(data, ["calls"], {"tt-calls": json.dumps({"morgan-rogers|" + c: call for c in ("Arsenal", "Chelsea")})})["calls"]
+    newer, same = of("y2026-12-20"), of("n2026-10-01")
+    assert "Joined Chelsea" not in newer and "He signed" not in newer and newer.count("No longer in the news") == 2 and newer.count("You said yes") == 2
+    assert same.count("Joined Chelsea") == 1 and same.count("He signed") == 1 and same.count("You said no") == 2
+
+
+@needs_node
+def test_a_call_is_saved_with_the_day_of_the_report_it_was_made_on():
+    act = "setCall('ann-example|Arsenal', 'y'); const one = JSON.stringify(my) + callBtns(byId['ann-example']); setCall('ann-example|Arsenal', 'y'); one + JSON.stringify(my)"
+    out = draw(sample(), ["calls"], {"act": act})["act"]
+    assert out.startswith('{"ann-example|Arsenal":"y2026-12-27"}') and 'data-v="y" aria-pressed="true"' in out and 'data-v="n" aria-pressed="false"' in out
+    assert out.endswith("{}")                                          # the same button again takes it back
+
+
+@needs_node
+def test_every_page_warns_when_the_browser_will_not_save():
+    warned = lambda saved: ["won’t let us save" in h for k, h in draw(sample(), None, saved).items() if k not in ("stage", "search", "answers", "act")]
+    assert len(warned({"full": True})) > 10 and all(warned({"full": True})) and not any(warned({}))
+    act = "setCall('ann-example|Arsenal', 'y'); setCall('ann-example|Chelsea', 'n'); Object.keys(my).length + yours(byId['bob-example'])"
+    older = json.dumps({"cy-example|Hull": "y2026-12-01"})             # saved before the browser filled up
+    assert draw(sample(), ["calls"], {"full": True, "act": act, "tt-calls": older})["act"] == "3"      # all kept while the page is open, and no claim that they are saved
+
+
+@needs_node
+def test_one_refused_save_does_not_lose_calls_made_in_another_tab():
+    act = """localStorage.setItem("tt-calls", '{"other|Tab":"y2026-12-27"}'); setCall("ann-example|Arsenal", "y"); [[...unsaved].join(), localStorage.getItem("tt-calls")].join("|")"""
+    refused, kept = draw(sample(), ["calls"], {"full": "tt-me", "act": act})["act"].split("|", 1)
+    assert refused == "tt-me" and set(json.loads(kept)) == {"other|Tab", "ann-example|Arsenal"}
+
+
+@needs_node
+def test_the_quiz_score_is_out_of_the_questions_asked():
+    act = """const run = (n, right) => { Q = { L: QALL.slice(0, 1).flatMap(q => Array(n).fill(q)), i: n, a: [] }; Q.a = Q.L.map((q, i) => i < right ? q.ok : !q.ok); const page = quiz(); keepBest(); return page + best(); };
+      me.best = 3; me.of = 4; [run(10, 7), run(10, 8), run(4, 4), run(10, 10), run(4, 4)].join("|")"""
+    out = draw(sample(), ["calls"], {"act": act, "tt-me": json.dumps({"best": 3, "of": 4})})
+    assert "Your best is 3 out of 4." in out["calls"]
+    worse, better, short, longer, shorter = out["act"].split("|")
+    assert "7/10" in worse and "Your best is 3 out of 4." in worse and worse.endswith("3 out of 4")
+    assert "8/10" in better and "Your best" not in better and better.endswith("8 out of 10") and short.endswith("4 out of 4")
+    assert longer.endswith("10 out of 10") and shorter.endswith("10 out of 10")      # as good, but harder
+
+
+@needs_node
+def test_a_ruled_out_player_never_leads_ahead_of_a_live_one():
+    data = sample()
+    data["players"] = [player("ivan-toney", [["Arsenal", 40]], ("denied", "Arsenal"), shut=["Arsenal"]),
+                       player("no-photo", [["Chelsea", 15]], ("interest", "Chelsea"), shut=[])]
+    out = draw(data, [""], {"act": "LEAD.map(p => [p.id, pic(p), off(p)].join()).join(' ')"})["act"]
+    assert out == "no-photo,false,false ivan-toney,true,true"
+
+
+@needs_node
+def test_a_headline_full_of_spaces_does_not_hold_up_the_page():
+    act = """const at = () => Number(process.hrtime.bigint() / 1000000n), s = at(), x = tidy("a" + " ".repeat(100000) + "b"); JSON.stringify([x, at() - s, tidy("Papers: Toney wanted - Monday's gossip")])"""
+    text, ms, label = json.loads(draw(sample(), ["calls"], {"act": act})["act"])
+    assert text == "a b" and ms < 1000 and label == "Toney wanted"
 
 
 @needs_node
