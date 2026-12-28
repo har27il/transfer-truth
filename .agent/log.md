@@ -182,3 +182,5 @@ One entry per task: date, commit, what changed, how it was verified.
 - **Verified:** `pytest -q`; each fix undone in turn makes its test fail; `checks/site.py`, 12 browser runs.
 - **/code-review:** 2 findings, both fixed with tests that fail without the fix: one refused save stopped a tab
   from seeing calls made in another; a short perfect quiz replaced a longer perfect one.
+- **/security-review** on 7fe7d67: nothing found. Browser check re-run on 7fe7d67: 12 runs, 0 failed (after limiting it to four
+  browsers at once; with six it timed out opening pages).
