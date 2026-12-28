@@ -156,4 +156,9 @@ One entry per task: date, commit, what changed, how it was verified.
 - **/code-review, twice:** 9 then 6 important findings, all fixed, each with a check that fails without
   the fix. Main ones: no warning when updates stop; doubted rumours shown as normal; saved calls and
   clubs lost; Back losing your place; a new contract shown as a move; the name tile covering the headline.
+- **/security-review:** nothing found (run on 7037322, before the fixes below).
+- **Independent review (fresh tab, 7037322):** 6 findings, 5 fixed with tests that fail on that commit:
+  reports we did not count shown with a percentage; a move just ruled out still called "Possible"; late
+  "updates have stopped" warning on older data; ended calls vanishing; blank page if a data file is missing.
+  The sixth is merge timing: the daily run on main can make `web/feed.html` conflict; keep this branch's.
 - **Not proven:** Cloudflare's own handling of `_headers` and `feed.html`, and the run on GitHub.

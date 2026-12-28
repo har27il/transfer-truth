@@ -179,6 +179,21 @@ def test_the_page_is_told_where_reports_naming_no_club_were_counted(world):
     assert [ps[n]["loose"] for n in ("One Open", "Two Open", "None Named")] == ["Arsenal", False, None]
 
 
+def test_a_club_is_shut_when_its_newest_report_rules_it_out(world):
+    world.claim("Off Now", "Leeds", "Arsenal", "agreement", 3)
+    world.claim("Off Now", "Leeds", "Arsenal", "denied", 0)
+    world.claim("Back On", "Leeds", "Arsenal", "denied", 3)
+    world.claim("Back On", "Leeds", "Arsenal", "interest", 1)
+    world.claim("Disputed", "Leeds", "Arsenal", "here_we_go", 1)
+    world.claim("Disputed", "Leeds", "Arsenal", "denied", 1)          # same day: contested, not off
+    world.claim("Not For Sale", "Leeds", "Arsenal", "interest", 3)
+    world.claim("Not For Sale", "Leeds", None, "denied", 1)
+    ps = {p["n"]: p for p in world.build()["players"]}
+    assert ps["Off Now"]["to"][0][1] > 30                             # the number alone would mislead
+    assert {n: p["shut"] for n, p in ps.items()} == {
+        "Off Now": ["Arsenal"], "Back On": [], "Disputed": [], "Not For Sale": ["Arsenal"]}
+
+
 def test_other_spellings_lead_to_the_one_shown_and_never_to_a_different_club(world):
     world.claim("Ann Example", "Monaco", "Dundee", "talks")
     world.deals = [_deal("1", "One", "AS Monaco", "Dundee United")]

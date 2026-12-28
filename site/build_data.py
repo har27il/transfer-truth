@@ -11,8 +11,9 @@ Shape (short keys keep the file small):
   updated    ISO time of the last healthy ingest, or null
   windows    [[label, opens, closes]] in UTC, so the page's wording follows the market
   aka        {other spelling: the one shown}, so a saved club or an old link still works
-  players    {id, n, from, to: [[club|null, chance]], loose, review, reports: [[date, source, headline, stage, url, outlet, club|null]]}
+  players    {id, n, from, to: [[club|null, chance]], loose, shut, review, reports: [[date, source, headline, stage, url, outlet, club|null]]}
              loose: the club that reports naming none were counted for, null if "no club named", false if nobody
+             shut: the clubs whose newest report rules the move out, whatever the blended chance still says
   done       {n, f, t, d}        d is "" unless we know the real signing date
   reporters  {n, hit, miss, ann, calls: [[date, player, from, to, stage, 1|0]]}
   news       {o, t, u, d, s, k}  k marks a story that became a rumour
@@ -91,7 +92,7 @@ def aka(clubs):
 
 
 def destinations(claims, clubs, reliability, pop_weight, today):
-    """([[club, chance]], loose), likeliest first; `loose` is described at the top. Each club is measured on its own reports, so a
+    """([[club, chance]], loose, shut), likeliest first; the last two are described at the top. Each club is measured on its own reports, so a
     denial about one club does not drag down another. What crosses over:
       - a denial naming no club, or the club he is at ("Boro insist he is not for sale"),
         counts against every club. Good news about staying (a new contract) is dropped;
@@ -128,12 +129,15 @@ def destinations(claims, clubs, reliability, pop_weight, today):
     elif not still_open and (unnamed or not by_club):
         loose = None
         by_club[None] = unnamed
-    out = []
+    out, shut = [], []
     for club, own in by_club.items():
         m = meter.deal_probability(own + against, reliability, pop_weight, today)
         if m:
-            out.append((m["percent"], max(map(day, own + against)), club))
-    return [[club, pct] for pct, _, club in sorted(out, key=lambda x: (x[0], x[1]), reverse=True)], loose
+            newest = max(map(day, own + against))
+            if all(denied(c) for c in own + against if day(c) == newest):
+                shut.append(club)
+            out.append((m["percent"], newest, club))
+    return [[club, pct] for pct, _, club in sorted(out, key=lambda x: (x[0], x[1]), reverse=True)], loose, shut
 
 
 def players(rows, conn, clubs, reliability, pop_weight, today):
@@ -147,7 +151,7 @@ def players(rows, conn, clubs, reliability, pop_weight, today):
         same["review"] = same["review"] or bool(m.get("review"))
     out = []
     for pid, m in merged.items():
-        to, loose = destinations(m["claims"], clubs, reliability, pop_weight, today)
+        to, loose, shut = destinations(m["claims"], clubs, reliability, pop_weight, today)
         if not to:
             continue
         reports = []
@@ -159,7 +163,7 @@ def players(rows, conn, clubs, reliability, pop_weight, today):
                             clubs(c.get("to_club")) or None])
         out.append({"id": pid, "n": m["player"],
                     "from": clubs(cluster.provisional(m["claims"], "from_club")),
-                    "to": to, "loose": loose, "review": m["review"], "reports": reports})
+                    "to": to, "loose": loose, "shut": shut, "review": m["review"], "reports": reports})
     out.sort(key=lambda p: p["reports"][0][0], reverse=True)
     return out
 

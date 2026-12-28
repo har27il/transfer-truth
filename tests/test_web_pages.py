@@ -30,9 +30,10 @@ const ctx = vm.createContext({ console, URL, location: { hash: "" }, innerWidth:
   document: { querySelector: s => s == "nav [aria-current]" ? null : el(s), querySelectorAll: () => [], addEventListener() {} } });
 vm.runInContext(`Date.now = () => ${Date.parse(now)}`, ctx);
 const run = f => vm.runInContext(fs.readFileSync(web + "/" + f, "utf8"), ctx, { filename: f });
-if (data != null) vm.runInContext(data, ctx);
-run("photos.js"); run("stories.js");
-if (data == null) { try { run("app.js"); } catch (e) { out.error = e.message; } out[""] = el("#m").innerHTML; }
+const gone = data != null && data.startsWith("without ") ? data.slice(8) : data == null ? "data.js" : "";
+if (gone && gone != "data.js") vm.runInContext("const DATA={players:[]}", ctx); else if (!gone) vm.runInContext(data, ctx);
+for (const f of ["photos.js", "stories.js"]) if (f != gone) run(f);
+if (gone) { try { run("app.js"); } catch (e) { out.error = e.message; } out[""] = el("#m").innerHTML; }
 else {
   run("app.js"); el("#dlg").open = false;
   const all = routes || vm.runInContext("['','stories','rumours','clubs','trust','news','done','quiz','calls',...PL.map(p=>'player/'+encodeURIComponent(p.id)),...Object.keys(STORIES).map(s=>'story/'+s),...CLUBS.map(c=>H('club',c.n).slice(2)),...RP.map(r=>H('reporter',r.n).slice(2))]", ctx);
@@ -127,6 +128,7 @@ def test_data_written_before_this_design_still_draws():
     for p in old["players"]:
         p["reports"] = [r[:6] for r in p["reports"]]
     assert not re.search(r"undefined|NaN", draw(old)["player/ann-example"])
+    assert "Our updates have stopped" in draw(old, [""], now="2027-01-02T10:00:00Z")[""]      # no dates: the stricter limit
 
 
 @needs_node
@@ -154,6 +156,36 @@ def test_a_report_naming_no_club_counts_where_the_builder_counted_it():
     assert "“Talking” is the furthest" in pages["player/none-named"]
     assert "“Agreed” is the furthest" in pages["player/one-open"]
     assert "“Interested” is the furthest" in pages["player/two-open"]
+
+
+@needs_node
+def test_a_report_we_did_not_count_never_claims_a_percentage():
+    data = sample()
+    data["players"] = [player("two-open", [["Arsenal", 15], ["Chelsea", 15]], ("agreement", None), ("medical", "Leeds"), ("interest", "Arsenal"), loose=False, shut=[])]
+    html = draw(data)["player/two-open"]
+    assert "Agreed, but no club named: not counted" in html and "Medical, but about him staying: not counted" in html
+    assert "80% on our scale" not in html and "scale that is 80%" not in html and "scale that is 92%" not in html
+    assert "Interested, 15% on our scale" in html
+
+
+@needs_node
+def test_a_move_just_ruled_out_is_never_called_possible():
+    data = sample()
+    data["players"] = [player("just-off", [["Arsenal", 38]], ("denied", "Arsenal"), ("agreement", "Arsenal"), loose="Arsenal", shut=["Arsenal"])]
+    pages = draw(data)
+    assert "38%<small>Ruled out" in pages["rumours"] and "Possible" not in pages["rumours"]
+    assert "newest report rules it out" in pages["player/just-off"] and "furthest" not in pages["player/just-off"]
+    assert "Nothing to call" not in pages[""] and 'id="play"><div class="w in"><span>' in pages[""]      # no quick call on him
+
+
+@needs_node
+def test_calls_on_rumours_that_ended_are_still_listed():
+    data = sample()
+    data["done"] = [{"n": "Sandro Tonali", "f": "Newcastle United", "t": "Tottenham Hotspur", "d": ""}]
+    calls = {"sandro-tonali|Tottenham Hotspur": "y", "sandro-tonali|Arsenal": "n", 'x<b>|<">': "y"}
+    html = draw(data, ["calls"], {"tt-calls": json.dumps(calls)})["calls"]
+    assert "Nothing yet" not in html and html.count("He signed") == 1 and html.count("No longer in the news") == 2
+    assert "X&lt;b&gt;" in html and "X<b>" not in html and '<">' not in html
 
 
 @needs_node
@@ -218,9 +250,10 @@ def test_a_strange_address_still_shows_a_page(route):
 
 
 @needs_node
-def test_missing_data_file_says_so_instead_of_a_blank_page():
-    out = draw(None)
-    assert out["error"] == "data.js is missing" and "Back soon" in out[""]
+@pytest.mark.parametrize("missing", [None, "without photos.js", "without stories.js"])
+def test_missing_data_file_says_so_instead_of_a_blank_page(missing):
+    out = draw(missing)
+    assert out["error"] == "a data file is missing" and "Back soon" in out[""]
 
 
 @needs_node

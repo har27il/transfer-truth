@@ -48,7 +48,7 @@ the photos bring it. There is no dark mode.
 
 ## Words
 - Short, plain sentences. Say who reported it and when. Quote the headline; don't sell it.
-- Every number says what it is: "Our number today", or "What this report counts as".
+- Every number says what it is: "Our number today", or "This report, on our scale".
 - The chance shown is the site's own (`ingest/meter.py`), never a number worked out in the page.
 - No bookmaker odds. Hand-written stories only for finished deals, each line linked to its report.
 
