@@ -50,7 +50,9 @@ def claimless_posts(conn, since):
 def backfill(conn, since, dry_run=False, analyze_fn=None, limit=DEFAULT_LIMIT):
     """Queue up to `limit` claim-less posts since `since` for re-extraction and
     run the normal pipeline over them. Returns (batch, stats, remaining)."""
-    posts = claimless_posts(conn, since)
+    # Posts the current filters drop get no verdict, so they would head every batch and
+    # block the rest. Skipped, not judged: once a filter is fixed they are picked up here.
+    posts = [p for p in claimless_posts(conn, since) if not pipeline.is_filtered(p)]
     batch, remaining = posts[:limit], max(0, len(posts) - limit)
     if dry_run or not batch:
         return batch, None, remaining

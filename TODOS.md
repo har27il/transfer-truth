@@ -41,6 +41,36 @@ Shipped in `786c5d6` (alias layer + feed grouping) and `fe4dd91` (ledger merge).
   compare it to the window bounds (`WINDOW_CLOSE` map).
 - **Unpromoted examples to retest after the fix:** deals 50, 56, 64, 74, 90,
   99, 107, 114 in `ground-truth/deals.csv`.
+- **2026-09-27: now the top data risk.** The window has closed, so collapses are
+  finally resolvable, and the ledger's 2026 verified outcomes are 100 completions
+  and 0 collapses (RESEARCH.md). In the promotion queue, 39 of 189 proposals cite
+  only pre-2026 years: 31 collapses (15 "joined elsewhere", e.g. deal 418 Elliott
+  → Valencia on a 2025 loan) and 8 completions. `promote.py` now WARNS on these
+  (display only), which makes the human review safe today. The resolver fix below
+  stops new ones.
+- **Proposed design (awaiting go-ahead; resolution logic → plan mode per CLAUDE.md):**
+  1. `outcome/source.py` prompt asks for the `move_date` (ISO, or null) of the
+     move the evidence describes, alongside `evidence`.
+  2. `detect.classify` returns UNKNOWN ("evidence outside the window") when
+     `status == moved` and `move_date` falls outside the window's bounds. Add
+     `WINDOW_OPEN` next to `WINDOW_CLOSE`. Only ever turns a verdict into UNKNOWN,
+     never the reverse, so positive-evidence-only is strengthened, not bent.
+  3. `status == stayed`: unchanged. A stay is legitimately undated.
+  4. Tests: fixtures for deals 418 and 64 (stale "joined elsewhere" → UNKNOWN)
+     plus a genuine in-window move that must still resolve.
+  5. Existing proposals: not touched by code. They stay in the queue behind the
+     warning, for a human to decide.
+- **SHIPPED 2026-09-27 (`5c34bc2`, hardened after a second review).**
+  - The "joined elsewhere" path is guarded.
+  - 17 stale queued collapses re-open via Gate C.
+  - The move_date the verdict used is recorded in notes, so Gate C and apply agree (no
+    flip-flop).
+  - Unreadable dates count as no date.
+  - The winter window accepts moves from 2 Oct (no October dead zone).
+- **STILL OPEN:** 15 auto collapses from the "window closed, stayed" path rest on
+  pre-2026 evidence (deals 72, 77, 95, 112, 149, 218, 227, 273, 311, 330, 363, 372,
+  385, 448, 454). A stay is often legitimately undated, so no code reopens them. The
+  `promote.py` warning flags them for the human review.
 
 ## 0b. Club-alias normalization in outcome matching — DONE 2026-08-07
 
@@ -90,6 +120,46 @@ suffix survives `_STRIPPABLE`). It did not block the Baur merge, which matched o
   error to over-refusal, never mis-attribution.
   **Revisit once the refresh in `bridge.refresh_and_reopen` has been running long
   enough that destinations can be trusted.**
+
+## 0d. Post-deadline claims are filed under the closed window — DONE 2026-09-27
+
+**Shipped (`fab6429`):**
+- `outcome.detect.window_for(date)` files each claim under the window its date belongs
+  to: during it, before it ("this summer"), or up to 30 days after its deadline (other
+  leagues buy into mid-September). Anything later goes to the next window.
+- `ingest/pipeline.py` uses it per claim.
+- `build_feed.active_window()` makes the rail follow the calendar.
+- `outcome/source.py` knows the 2027-winter deadline.
+
+So 1 January needs no hand-flip. Deal 458 no longer absorbs later Mbappé claims: from
+2 October, a claim is filed under 2027-winter.
+
+**Maintenance:** add each season's dates to `WINDOW_BOUNDS`, `WINDOW_CLOSE` and
+`site/windows.py` before the calendar runs out. Next: 2027-summer, before 2027-02-01.
+
+The original entry is kept below for context.
+
+- **What:** `ingest/pipeline.py` keys every claim to `DEFAULT_WINDOW = "2026-summer"`
+  (a constant, passed as `pipeline.run(window=...)`), whatever the post's date.
+  `site/build_feed.py` `ACTIVE_WINDOW` mirrors it. So a post published after the
+  2026-09-01 deadline still lands on a `2026-summer` deal.
+- **How it contributed to the Mbappé → Liverpool bug (found 2026-09-27):** BBC's
+  "I was close to joining Liverpool in 2016 - Mbappe" ran on 2026-09-22, three
+  weeks after the window shut, and became deal 458 / claim 995 in `2026-summer`.
+  A closed window turns a resolver "stayed" into positive evidence of a collapse
+  (`outcome/detect.classify`), so the next run could have auto-collapsed 458 and
+  queued claim 995 to score against BBC Sport. The root cause was the
+  retrospective story (fixed: `ingest/retro.py` + the prompt's PAST EVENTS rule);
+  this is the contributing bug, left open by decision.
+- **Side effect to know:** deal 458 is now `historical` under the key
+  `kylian mbappe|2026-summer`, and the key is player + window only, so any later
+  Mbappé claim attaches to that row until claims get the right window. The feed
+  still shows such a claim live (the retrospective filter is per-claim), but in the
+  ledger it sits on a deal that never resolves.
+- **Start at:** derive the window from `claim_date` (the window containing it, or
+  the next one when between windows) using `site/windows.py`'s calendar, and keep
+  `ACTIVE_WINDOW` in step. Mind item 0's warning: `deal_key` is stored in the
+  cached ingest.db, so a window change re-keys NEW claims only.
 
 ## 1. Live canary against provider model drift
 

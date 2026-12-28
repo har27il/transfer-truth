@@ -57,6 +57,25 @@ def claims_for(claim_rows, deal_id):
             and (c.get("verified") or "").strip().lower() == "auto"]
 
 
+def stale_evidence_warning(deal):
+    """A review hint, never a decision: the resolver's evidence (notes after "|") names
+    only years BEFORE the window it settles -- the TODOS 0a pattern, where a 2025 career
+    line was used to resolve a 2026 rumour. Undated evidence gets no warning (can't tell).
+    Returns the warning line, or None."""
+    # Same reading of the evidence as the resolver (outcome.detect), so the warning and
+    # the resolver's own guard can never disagree (2026-09-27 review): the latest year
+    # quoted, ignoring years after the window (contract ends), checked against the
+    # window's accepted span.
+    from outcome.detect import evidence_year, outside_window
+    notes = deal.get("notes") or ""
+    evidence = notes.partition("|")[2]
+    year = evidence_year(evidence, deal.get("window"))
+    if not year or not outside_window(year, deal.get("window")):
+        return None
+    return (f"  WARNING:  evidence dates the move to {year} for a {deal.get('window')} "
+            f"rumour -- check it describes THIS window (TODOS 0a)")
+
+
 def _describe(deal, deal_claims):
     lines = [
         f"deal {deal['deal_id']}: {deal.get('player')} "
@@ -65,6 +84,9 @@ def _describe(deal, deal_claims):
         f"  evidence: {deal.get('notes') or '(none recorded)'}",
         f"  source:   {deal.get('outcome_source_url') or '(none)'}",
     ]
+    warning = stale_evidence_warning(deal)
+    if warning:
+        lines.append(warning)
     for c in deal_claims:
         lines.append(f"  claim: {c.get('source_name'):<20} {c.get('stage'):<12} "
                      f"{c.get('claim_date')}  \"{(c.get('raw_quote') or '')[:70]}\"")
@@ -108,8 +130,12 @@ def promote(deal_ids, deals_path=DEALS, claims_path=CLAIMS_CSV, rebuild=True,
             fixtures_path=FIXTURES):
     """Flip the given deals AND their auto claims to verified=YES, and write the
     reproducibility fixtures the test gate requires. Atomic."""
-    deal_ids = {str(d) for d in deal_ids}
     fieldnames, rows = load_deals(deals_path)
+    # Only deals in the review queue (auto + completed/collapsed) can be promoted. Without
+    # this, `--yes <id>` flipped ANY auto deal -- unknown or historical included -- to YES,
+    # and its claims with it, one outcome edit away from scoring.
+    queue = {(r.get("deal_id") or "").strip() for r in pending(rows)}
+    deal_ids = {str(d).strip() for d in deal_ids} & queue
     cf, claim_rows = _load_claims(claims_path)
     promoted = []
     for r in rows:

@@ -10,7 +10,7 @@ Live use needs the NIM key (the extractor calls NVIDIA NIM via engine.run.analyz
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
@@ -19,6 +19,8 @@ sys.path.insert(0, str(ROOT))
 
 from ingest import store, cluster, sources
 from ingest.exclude import is_non_player
+from ingest.retro import is_retrospective, HISTORICAL
+from outcome.detect import window_for
 
 DEFAULT_WINDOW = "2026-summer"
 MIN_CONFIDENCE = 0.5   # drop vague extractions before they pollute a deal
@@ -46,6 +48,20 @@ def _iso_date(published):
     return date.today().isoformat()
 
 
+CALENDAR_NOTICE_DAYS = 90
+
+
+def calendar_warning(today):
+    """A GitHub ::warning:: when the window calendar runs out within CALENDAR_NOTICE_DAYS,
+    so the yearly chore (add the next season's dates) is flagged months ahead instead of
+    on the day claims start being held back. None while the calendar is comfortably long."""
+    if window_for(today + timedelta(days=CALENDAR_NOTICE_DAYS)):
+        return None
+    return ("::warning::the transfer-window calendar ends within "
+            f"{CALENDAR_NOTICE_DAYS} days; add next season's dates to outcome/detect.py "
+            "WINDOW_BOUNDS, outcome/source.py WINDOW_CLOSE and site/windows.py.")
+
+
 def _to_claim(post, result, deal_key, window):
     """Build a store.claims row from a post + an engine extraction result.
 
@@ -69,7 +85,21 @@ def _to_claim(post, result, deal_key, window):
     }
 
 
-def run(conn, sources_fn=sources.fetch_all, analyze_fn=None, window=DEFAULT_WINDOW,
+def _post_text(post):
+    return " ".join(filter(None, [post.get("title"), post.get("summary")]))
+
+
+def _is_history(post):
+    """A retrospective story, judged as of the post's own date, not the run date."""
+    return is_retrospective(_post_text(post), date.fromisoformat(_iso_date(post.get("published"))))
+
+
+def is_filtered(post):
+    """True if the pre-extraction rules drop this post without recording a verdict."""
+    return is_non_player(_post_text(post))[0] or _is_history(post)
+
+
+def run(conn, sources_fn=sources.fetch_all, analyze_fn=None, window=None,
         min_confidence=MIN_CONFIDENCE, concurrency=None):
     if analyze_fn is None:
         from engine.run import analyze as analyze_fn  # deferred: needs NIM key
@@ -94,9 +124,20 @@ def run(conn, sources_fn=sources.fetch_all, analyze_fn=None, window=DEFAULT_WIND
         # Drop manager appointments + women's-football items BEFORE the NIM call, so
         # they never cost a token and never become a deal. The post stays marked seen
         # (add_post above), so a later run won't re-extract it.
-        excluded, _why = is_non_player(" ".join(filter(None, [post.get("title"), post.get("summary")])))
+        excluded, _why = is_non_player(_post_text(post))
         if excluded:
             stats["excluded"] += 1
+            continue
+        # A retrospective story ("I was close to joining Liverpool in 2016") is history,
+        # not a rumour -- the Mbappé -> Liverpool bug (see ingest.retro). Dropped here it
+        # costs 0 tokens and never becomes a claim. Counted under `excluded` (the stats
+        # shape is pinned) and logged by title -- the CI log is the audit trail. NO
+        # disposition is recorded on purpose: backfill skips posts that have one, so if
+        # this rule ever misfires, a backfill after the fix can still recover the post.
+        if _is_history(post):
+            stats["excluded"] += 1
+            print(f"  retrospective story, not a live rumour: "
+                  f"[{post.get('source')}] {post.get('title')!r}")
             continue
         stats["new"] += 1
         new_posts.append(post)
@@ -106,8 +147,7 @@ def run(conn, sources_fn=sources.fetch_all, analyze_fn=None, window=DEFAULT_WIND
     # only the I/O-bound LLM calls fan out. Results are gathered in submission order so
     # the run stays deterministic regardless of which call finishes first.
     def _extract(post):
-        text = " ".join(filter(None, [post.get("title"), post.get("summary")]))
-        return analyze_fn(text)
+        return analyze_fn(_post_text(post))
 
     workers = max(1, min(concurrency, len(new_posts)))
     results = []  # list of (post, result-or-None)
@@ -131,6 +171,7 @@ def run(conn, sources_fn=sources.fetch_all, analyze_fn=None, window=DEFAULT_WIND
                 print(f"  ! extract failed for {post.get('url')}: {e}")
 
     # Phase 3 - filter + store (sequential SQLite).
+    calendar_warned = False   # past-the-calendar warning, printed once per run
     # A None result is a PARSE FAILURE (model broke the JSON contract), not a
     # "no transfer here" answer — conflating the two hid the June 25 outage.
     # Failed posts are released for retry (store.release_failed_post) so a bad
@@ -141,6 +182,13 @@ def run(conn, sources_fn=sources.fetch_all, analyze_fn=None, window=DEFAULT_WIND
             store.release_failed_post(conn, post["url"])
             continue
         store.clear_failure(conn, post["url"])
+        if result.get("historical") is True:   # a stray "false" string must not drop a post
+            # The prompt's PAST EVENTS rule caught a retrospective story the regex can't
+            # anchor (no year, no "years ago"). History is never a claim, whatever
+            # is_transfer_claim says.
+            stats["non_transfer"] += 1
+            store.record_disposition(conn, post["url"], HISTORICAL)
+            continue
         if not result.get("is_transfer_claim"):
             stats["non_transfer"] += 1
             store.record_disposition(conn, post["url"], "non_transfer")
@@ -149,12 +197,29 @@ def run(conn, sources_fn=sources.fetch_all, analyze_fn=None, window=DEFAULT_WIND
             stats["low_conf"] += 1
             store.record_disposition(conn, post["url"], "low_conf")
             continue
-        key = cluster.deal_key(result.get("player"), window)
+        # Each claim is filed under the window ITS date belongs to (TODOS 0d): an October
+        # rumour is about January, not the summer that just shut. An explicit `window`
+        # (tests, one-off runs) still wins.
+        claim_window = window or window_for(
+            date.fromisoformat(_iso_date(post.get("published"))))
+        if not claim_window:
+            # Past the end of the window calendar. Filing it under an old window would
+            # attach a new rumour to a closed, possibly settled deal (2026-09-27 review),
+            # so HOLD it: no claim, no disposition -- a backfill recovers it once the next
+            # season's dates are added. Loud, once per run.
+            if not calendar_warned:
+                print("::warning::no transfer window covers claims dated "
+                      f"{_iso_date(post.get('published'))}; holding them back. Add next "
+                      "season's dates to outcome/detect.py WINDOW_BOUNDS, outcome/source.py "
+                      "WINDOW_CLOSE and site/windows.py, then run a backfill.", flush=True)
+                calendar_warned = True
+            continue
+        key = cluster.deal_key(result.get("player"), claim_window)
         if not key:
             stats["no_player"] += 1
             store.record_disposition(conn, post["url"], "no_player")
             continue
-        if store.add_claim(conn, _to_claim(post, result, key, window)) is not None:
+        if store.add_claim(conn, _to_claim(post, result, key, claim_window)) is not None:
             stats["claims"] += 1
         store.record_disposition(conn, post["url"], "claim")
 
@@ -178,6 +243,9 @@ def failure_rate_exceeded(stats):
 if __name__ == "__main__":
     conn = store.connect()
     print("Ingesting live feeds (needs NVIDIA_API_KEY for extraction)...")
+    notice = calendar_warning(date.today())
+    if notice:
+        print(notice, flush=True)
     s = run(conn)
     print(f"  fetched={s['fetched']} new={s['new']} dup={s['dup']} "
           f"claims={s['claims']} (excluded={s['excluded']}, "

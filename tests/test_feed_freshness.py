@@ -55,3 +55,11 @@ def test_garbage_stamp_fails_safe_to_unknown():
     conn = _conn()
     store.set_meta(conn, store.LAST_INGEST_KEY, "not-a-timestamp")
     assert build_feed.data_freshness(conn, now=NOW) == (None, None)
+
+
+def test_while_a_window_is_open_two_missed_days_is_stale():
+    """Runs are daily while a window is open, twice a week otherwise."""
+    in_january = datetime(2027, 1, 10, 12, tzinfo=timezone.utc)
+    between = datetime(2027, 3, 10, 12, tzinfo=timezone.utc)
+    assert 24 < build_feed.stale_after(in_january) <= 48
+    assert build_feed.stale_after(between) == build_feed.STALE_AFTER_HOURS

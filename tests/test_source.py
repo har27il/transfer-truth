@@ -295,3 +295,38 @@ def test_parse_json_object_survives_reasoning_transcript():
     res = _parse_json_object(raw)
     assert res["status"] == "moved" and res["joined_club"] == "Tottenham Hotspur"
     assert _parse_json_object("no json here")["status"] == "unclear"
+
+
+def test_the_winter_deadline_is_known_so_winter_collapses_can_resolve():
+    from datetime import date
+    from outcome.source import window_is_closed
+    assert not window_is_closed("2027-winter", today=date(2027, 1, 20))
+    assert window_is_closed("2027-winter", today=date(2027, 2, 2))
+
+
+def test_the_resolver_client_has_a_timeout(monkeypatch):
+    """One hung call used the SDK's 10-minute default and could eat the 20-minute step."""
+    import openai
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake(**kw):
+        seen.update(kw)
+        raise Stop
+
+    monkeypatch.setattr(openai, "OpenAI", fake)
+    monkeypatch.setenv("NVIDIA_API_KEY", "x")
+    monkeypatch.setenv("NIM_TIMEOUT", "77")
+    try:
+        source.extract_resolution("text", "A Player", "2027-winter")
+    except Stop:
+        pass
+    assert seen["timeout"] == 77.0
+
+
+def test_the_prompt_gives_the_windows_real_dates():
+    p = source._build_prompt("text", "A Player", "2027-winter")
+    assert "2027-01-01" in p and "2027-02-01" in p
+    assert "summer 2025" not in p and "January 2026" not in p

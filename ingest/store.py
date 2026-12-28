@@ -85,6 +85,14 @@ def connect(path=DEFAULT_DB):
     return conn
 
 
+def scratch_copy(conn):
+    """An in-memory copy, for previews that must not change the real store."""
+    mem = connect(":memory:")
+    conn.commit()
+    conn.backup(mem)
+    return mem
+
+
 def add_post(conn, post):
     """Insert a post. Returns True if NEW, False if already seen (dedup on url)."""
     cur = conn.execute(
@@ -180,9 +188,38 @@ def get_meta(conn, key):
     return row["value"] if row else None
 
 
+def _post_text(title, summary):
+    # Joined exactly as ingest.pipeline joins them before its filters + the extraction call.
+    return " ".join(filter(None, [title, summary]))
+
+
+def post_text(conn, url):
+    """The raw text (title + summary) of one stored post, or None if it isn't stored."""
+    row = conn.execute("SELECT title, summary FROM posts WHERE url = ?", (url,)).fetchone()
+    return _post_text(row["title"], row["summary"]) if row else None
+
+
+def post_texts(conn):
+    """post url -> raw text for every post that produced a claim. Lets a read-time filter
+    re-judge claims cached BEFORE the filter existed (ingest.retro) -- the cached DB is
+    never re-extracted, so nothing else would ever clear them."""
+    return {r["url"]: _post_text(r["title"], r["summary"]) for r in conn.execute(
+        "SELECT url, title, summary FROM posts WHERE url IN (SELECT post_url FROM claims)")}
+
+
 def claims_for_deal(conn, deal_key):
     return [dict(r) for r in conn.execute(
         "SELECT * FROM claims WHERE deal_key = ? ORDER BY claim_date", (deal_key,))]
+
+
+def move_claim(conn, claim_id, deal_key, player):
+    """Re-key one claim. If the same post already has a claim there, the old one is dropped
+    (UNIQUE(post_url, deal_key)) rather than left behind under the wrong key."""
+    cur = conn.execute("UPDATE OR IGNORE claims SET deal_key = ?, player = ? WHERE id = ?",
+                       (deal_key, player, claim_id))
+    if not cur.rowcount:
+        conn.execute("DELETE FROM claims WHERE id = ?", (claim_id,))
+    conn.commit()
 
 
 def deal_keys(conn):

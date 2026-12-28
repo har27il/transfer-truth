@@ -47,3 +47,43 @@ One entry per task: date, commit, what changed, how it was verified.
   Linux/3.12 install set; no workflow, code or bot-committed file changes.
 - **Undo:** `gh api -X DELETE` on the repo's automated-security-fixes, then
   vulnerability-alerts; revert the PR merge commit for the files.
+
+## 2026-12-28: January window repair (branch `fix/january-window`, local only)
+- **Why:** nemotron-3-ultra went 404 on 2026-12-24, so every run since 12-21 failed and
+  the site froze at 17 Dec. Autumn rumours were also filed under summer 2026.
+- **Changed:** merged `feat/scoring-and-windows` (window filing, retrospective filter,
+  resolver evidence dates, scoop bonus out of the ranking); model is now
+  qwen/qwen4-35b-a3b; `bridge.refile_windows` repairs stored claims; club-name matching
+  ("Celtic F.C.", short names); six managers/ex-players and one women's player excluded;
+  resolver timeout and a 10-minute budget; daily cron; golden eval limit 30 min.
+- **Review fixes:** refiling treats "Bloggs" and "Joe Bloggs" as one player, in the store
+  or the ledger; dry run previews on a copy; the resolve step goes red when most lookups
+  fail; the stale badge appears after 48h while a window is open (120h otherwise).
+  Second review: a short-name ledger row follows its claims; a summer claim only
+  journalist_claims.csv remembers keeps the summer deal; lookups run in random order.
+  Independent review (fresh tab, c94a2b2): a winter deal is settled only by a move dated
+  inside the window; deals that never reached the model don't count towards its failure
+  rate; the prompt states the window's real dates; present-tense bids beat an old near
+  miss; summer-settled deals stay off the feed in January; backfill tests use a fixed date.
+  Closed without a fix: finding 5 (2 players held "under review", display only), because
+  test_verified_current_club_comes_only_from_trusted_completed_moves requires it.
+- **Verified:** `pytest -q` 355 passed, 4 skipped. Each new guard removed in turn: 26 of
+  26 caught. Bridge rehearsed twice on copies of the committed data: 59 claims refiled,
+  second run 0, all verified=YES rows unchanged. Qwen eval run 52289378910: 89% / 98%.
+- **Not proven:** that eval used main's prompt and 2048 tokens; this branch changes both,
+  so golden-eval must pass again after the push. The real ingest.db exists only in the
+  Actions cache, so the first live run is the first real refile.
+- **Also since the last entry:** #5 (actions checkout v7, setup-python v7, cache v6), #6
+  and #7 (Python floors) were merged.
+- **Re-check of the review fixes (same fresh tab, c94a2b2..5cf3c36, read only):** no
+  important finding. Two small gaps left open on purpose: a live headline that also
+  describes an old near miss ("Chelsea bid for striker they nearly signed in 2023") is
+  still dropped, but logged, and recoverable by backfill once the rule is fixed; a full Wikipedia outage leaves
+  deals unknown and exits 0. golden-eval does not cover the resolver prompt, so read the
+  first live run's resolve log.
+- **PR #8, CodeRabbit:** fixed both Majors and one Minor, each with a test that failed
+  first. A duplicate summer row holding a report only the ledger remembers is kept, so the
+  report is not pruned; posts the filters drop no longer block a backfill; a model date of
+  "9999-12" no longer crashes the resolver. 359 passed, 4 skipped; 6 of 6 guards caught.
+  Left for a follow-up: the other Minors and Sonar's exact-float check in engine/golden.py
+  (safe there: the value is a count divided by itself).

@@ -17,8 +17,10 @@ Posture (matches the rest of the project):
     attaches to it instead of spawning a duplicate.
   - Atomic: same temp-file + os.replace write as outcome/apply.py.
 """
+import re
 import sys
 from collections import Counter
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,8 +29,9 @@ sys.path.insert(0, str(ROOT))
 from ground_truth import _TRUSTED_FLAGS
 from ingest import store, cluster
 from ingest.exclude import is_non_player, is_known_non_player
+from ingest.retro import is_retrospective, HISTORICAL, day as retro_day
 from outcome.apply import DEALS, load_deals, write_atomic
-from outcome.detect import same_club, collapse_facts, classify
+from outcome.detect import same_club, collapse_facts, classify, later_window
 from stagemap import STAGE_P
 
 CLAIMS_CSV = ROOT / "ground-truth" / "journalist_claims.csv"
@@ -82,7 +85,7 @@ def _is_curated(row):
     return (row.get("verified") or "").strip().lower() in _TRUSTED_FLAGS
 
 
-def _group_claims(conn, alias):
+def _all_claims(conn, alias):
     """canonical deal_key -> every claim across the raw keys that fold into it.
 
     The union matters: after an alias forms, querying only the canonical key would
@@ -90,6 +93,117 @@ def _group_claims(conn, alias):
     interest" that makes the Olise meter honest."""
     return {canon: [c for rk in raw for c in store.claims_for_deal(conn, rk)]
             for canon, raw in cluster.group_keys(store.deal_keys(conn), alias).items()}
+
+
+def _is_retro_post(conn, url, claim_date=None):
+    """True when the post behind a claim is a retrospective story (ingest.retro), judged
+    on the stored post (title + summary, the text the pipeline saw) AS OF the claim's own
+    date. No stored post -> no verdict -> False: a headline alone has lost any live signal
+    that was in the summary, so an evicted post must never flip a claim to history."""
+    text = store.post_text(conn, url) if url else None
+    return text is not None and is_retrospective(text, retro_day(claim_date))
+
+
+def _split_retro(conn, groups):
+    """(live, historical): every group minus its retrospective claims, and the groups
+    whose EVERY claim was retrospective -- a deal built on nothing but history. One live
+    claim keeps a deal out of `historical`."""
+    live, historical = {}, {}
+    for key, claims in groups.items():
+        kept = [c for c in claims
+                if not _is_retro_post(conn, c.get("post_url"), c.get("claim_date"))]
+        if kept:
+            live[key] = kept
+        elif claims:
+            historical[key] = claims
+    return live, historical
+
+
+def _group_claims(conn, alias):
+    """canonical deal_key -> every LIVE claim folding into it. Retrospective stories are
+    dropped here, once, so no caller can create, refresh or append from one: the store
+    may still hold claims cached before the rule existed (the Mbappé claim behind 458)."""
+    return _split_retro(conn, _all_claims(conn, alias))[0]
+
+
+def relabel_historical(rows, historical, alias=None):
+    """Machine deals built ONLY on retrospective stories become outcome=historical.
+    Mutates `rows`; returns [(deal_id, player)].
+
+    Deal 458 is the case: one claim, BBC's "I was close to joining Liverpool in 2016".
+    Left unknown, the resolver would have collapsed it ("window closed; he stayed") and
+    queued claim 995 to score AGAINST BBC Sport for a call it never made.
+
+    Guards, each pinned in tests/test_retro.py:
+      - a curated row (verified=YES) is never machine-edited;
+      - only unresolved or machine-collapsed rows: a completed move is Wikipedia's
+        positive evidence and stands, and a historical row is already settled;
+      - the WHOLE cluster must be retrospective: `historical` never holds a key with a
+        live claim left (see _split_retro).
+    The row stays verified=auto: a machine proposes, only a human verifies. `historical`
+    is outside every outcome gate (ground_truth.trusted, promote.PROMOTABLE,
+    apply.resolve_unknowns), so it can never score, be promoted, or be re-resolved."""
+    alias = alias or {}
+    changed = []
+    for r in rows:
+        if _is_curated(r):
+            continue
+        if (r.get("outcome") or "").strip().lower() not in ("", "unknown", "collapsed"):
+            continue
+        key = cluster.deal_key(r.get("player", ""), r.get("window", ""))
+        claims = historical.get(alias.get(key, key)) if key else None
+        if not claims:
+            continue
+        # Keep whatever the resolver had recorded (a collapse's reason, date, source):
+        # relabelling must not destroy evidence a human may want to audit.
+        was = ""
+        if (r.get("outcome") or "").strip().lower() == "collapsed":
+            was = (f" | was collapsed {r.get('outcome_date') or ''} "
+                   f"{r.get('outcome_source_url') or ''}: {r.get('notes') or ''}")
+        r.update({"outcome": HISTORICAL, "verified": "auto",
+                  "outcome_date": date.today().isoformat(),
+                  "outcome_source_url": claims[0].get("post_url") or "",
+                  "notes": f"[auto] {HISTORICAL}: every source is a retrospective story "
+                           f"({len(claims)} claim(s)), not a live rumour{was}"})
+        changed.append((r["deal_id"], r.get("player")))
+    return changed
+
+
+def reopen_historical(rows, live, alias=None):
+    """A MACHINE historical row whose deal now has a live claim goes back to unknown, so
+    the resolver can settle it and its claims can one day score. Mutates `rows`; returns
+    [(deal_id, why)] in refresh_and_reopen's shape.
+
+    Without this a relabel was terminal: every later claim on the same player+window
+    attached to a row nothing ever resolves. Like refresh_and_reopen, this only REMOVES an
+    assertion and never writes an outcome. Curated rows (deal 458) are never touched."""
+    alias = alias or {}
+    reopened = []
+    for r in rows:
+        if _is_curated(r) or (r.get("outcome") or "").strip().lower() != HISTORICAL:
+            continue
+        key = cluster.deal_key(r.get("player", ""), r.get("window", ""))
+        if not key or alias.get(key, key) not in live:
+            continue
+        why = "a live claim arrived for a deal marked historical"
+        r.update({"outcome": "unknown", "verified": "auto", "outcome_date": "",
+                  "outcome_source_url": "", "notes": f"[auto] re-opened: {why}"})
+        reopened.append((r["deal_id"], why))
+    return reopened
+
+
+_RECORDED_MOVE_DATE = re.compile(r"\(move_date ([^)]+)\)")
+
+
+def recorded_resolution(row, joined):
+    """Rebuild the resolution a recorded collapse rested on, from its own notes:
+    "[auto] <reason> (move_date D) | <evidence>" -- as written by outcome/apply.py. Gate C
+    must judge the SAME facts apply judged, or the two disagree and flip-flop the row."""
+    notes = row.get("notes") or ""
+    head, _sep, evidence = notes.partition("|")
+    md = _RECORDED_MOVE_DATE.search(head)
+    return {"status": "moved", "joined_club": joined,
+            "move_date": md.group(1) if md else None, "evidence": evidence}
 
 
 def refresh_and_reopen(conn, rows, alias, groups=None):
@@ -160,28 +274,136 @@ def refresh_and_reopen(conn, rows, alias, groups=None):
             # "joined Hannover 96, not Rangers" where Hannover is the ORIGIN club
             # (-> UNKNOWN, refusing to decide) both stop being collapses without
             # needing a rule per shape.
-            outdated = classify(r, {"status": "moved", "joined_club": joined})[0] != "collapsed"
+            # The recorded move_date and evidence ride along, so a verdict resting on a
+            # move from ANOTHER window (TODOS 0a: deal 418, a Sept-2025 loan "settling" a
+            # 2026 rumour) is no longer upheld and the row goes back to the resolver --
+            # and one resting on an in-window move_date is upheld, exactly as apply saw it.
+            outdated = classify(r, recorded_resolution(r, joined))[0] != "collapsed"
             if stale_destination or outdated:
                 reopen_candidates.append((r, new, stale_destination))
 
-    # Deterministic order so a capped run always drains the same prefix.
-    reopen_candidates.sort(key=lambda t: int(t[0]["deal_id"]) if t[0]["deal_id"].isdigit() else 0)
+    # Deterministic order so a capped run always drains the same prefix. A revised
+    # destination (fresh claims name another club) goes before an evidence-only re-check,
+    # so the cap can never starve a real revision behind a queue of re-checks.
+    reopen_candidates.sort(key=lambda t: (not t[2],
+                                          int(t[0]["deal_id"]) if t[0]["deal_id"].isdigit() else 0))
     for r, new, stale_destination in reopen_candidates[:MAX_REOPENS]:
         old_to = r.get("to_club")
         if stale_destination:
             r["to_club"] = new["to_club"]
             why = f"destination revised {old_to} -> {new['to_club']}"
+            tail = "the prior collapse rested on the old destination"
         else:
             why = (f"the classifier no longer calls this a collapse on its own recorded "
                    f"evidence (joined {collapse_facts(r.get('notes'))[0]})")
+            tail = "the prior collapse rested on evidence that no longer supports it"
         for f in ("outcome_date", "outcome_source_url"):
             r[f] = ""
         r["outcome"] = "unknown"
         r["verified"] = "auto"
-        r["notes"] = f"[auto] re-opened: {why}; the prior collapse rested on the old destination"
+        r["notes"] = f"[auto] re-opened: {why}; {tail}"
         stats["reopened"].append((r["deal_id"], why))
     stats["deferred"] = [r["deal_id"] for r, _, _ in reopen_candidates[MAX_REOPENS:]]
     return stats
+
+
+# The one window the old pipeline stamped on every claim, whatever its date.
+MISFILED_WINDOW = "2026-summer"
+
+
+def _claim_target(claim_date, window):
+    """The later window a MISFILED_WINDOW claim belongs to, or None. Undated claims stay."""
+    if window != MISFILED_WINDOW:
+        return None
+    try:
+        return later_window(date.fromisoformat((claim_date or "").strip()), window)
+    except ValueError:
+        return None
+
+
+def _ledger_claims(deals_path):
+    """{deal_id: [(claim_date, url)]} from the journalist_claims.csv beside this deals.csv."""
+    path, out = Path(deals_path).with_name(CLAIMS_CSV.name), {}
+    if path.exists():
+        for c in _load_claims_csv(path)[1]:
+            out.setdefault((c.get("deal_id") or "").strip(), []).append(
+                (c.get("claim_date"), (c.get("source_url") or "").strip()))
+    return out
+
+
+def _canonical(key, alias):
+    return alias.get(key, key)
+
+
+def refile_windows(conn, rows, ledger=None):
+    """Move claims stored under a window that had already shut to the one their date belongs
+    to, and take their machine-made deal rows with them. Returns (rows, claims moved).
+
+    Until 2026-12-28 every claim was stamped 2026-summer, so autumn rumours about January
+    were judged against the summer deadline: deal 495 showed "Antonio Nusa: move didn't
+    happen" while Arsenal were still after him. New claims are filed by date
+    (pipeline.run); this repairs the ones already in the cached store, which only the
+    workflow can reach. A no-op once done.
+
+    Left alone: a curated row, and a completed one -- later chatter about a finished move
+    is not a January rumour. A row whose every claim moved goes with them and loses its
+    verdict, because that verdict was about the wrong window. A row with summer claims
+    left keeps them, and bridge() opens the January deal as usual.
+
+    "Every claim" means every claim about the PLAYER: "Nusa" and "Antonio Nusa" count as
+    one, by the usual alias rule, whether the short name is in the store or the ledger.
+    `ledger` ({deal_id: [(claim_date, url)]}, from journalist_claims.csv) counts too: the
+    store is an evictable cache and may have forgotten a summer claim the ledger kept."""
+    ledger = ledger or {}
+    stored = {c["post_url"] for k in store.deal_keys(conn) for c in store.claims_for_deal(conn, k)}
+    profiles = cluster.cluster_profiles(conn)
+    for r in rows:
+        profiles.setdefault(cluster.deal_key(r.get("player", ""), r.get("window", "")), r)
+    alias = cluster.alias_map(profiles)
+    row_key = lambda r: _canonical(cluster.deal_key(r.get("player", ""), r.get("window", "")), alias)
+    settled = {row_key(r) for r in rows
+               if _is_curated(r) or (r.get("outcome") or "").strip().lower() == "completed"}
+    moved, emptied, renamed = 0, {}, {}
+    for key, raws in cluster.group_keys(store.deal_keys(conn), alias).items():
+        if key in settled:
+            continue
+        name, _sep, window = key.rpartition("|")
+        claims = [c for raw in raws for c in store.claims_for_deal(conn, raw)]
+        going = [(c, t) for c in claims if (t := _claim_target(c.get("claim_date"), window))]
+        if not going:
+            continue
+        # The whole group takes the full name, including summer claims that stay: once the
+        # twins sit in different windows the alias rule can no longer pair them up.
+        full = renamed[key] = profiles[key]["player"]
+        for c in claims:
+            t = _claim_target(c.get("claim_date"), window) or window
+            store.move_claim(conn, c["id"], f"{name}|{t}",
+                             c["player"] if cluster.normalize_name(c["player"]) == name else full)
+        moved += len(going)
+        if len(going) == len(claims):
+            emptied[key] = max(t for _c, t in going)
+    kept, taken = [], {row_key(r) for r in rows}
+    for r in rows:
+        key = row_key(r)
+        if key in renamed and cluster.normalize_name(r["player"]) != key.rpartition("|")[0]:
+            r = {**r, "player": renamed[key]}    # follow the claims, or bridge() adds a twin
+        held = ledger.get((r.get("deal_id") or "").strip(), [])
+        if key in emptied and all(_claim_target(d, r["window"]) for d, _url in held):
+            target = f"{key.rpartition('|')[0]}|{emptied[key]}"
+            if target in taken:
+                # A second machine row for the same January deal. bridge_claims re-attaches
+                # what the store holds; a row with a claim only the ledger has must stay, or
+                # that claim is pruned as an orphan.
+                if any(url not in stored for _d, url in held):
+                    kept.append(r)
+                continue
+            taken.add(target)
+            r = {**r, "window": emptied[key],
+                 "outcome": "unknown", "verified": "auto",
+                 "outcome_date": "", "outcome_source_url": "",
+                 "notes": f"[auto] refiled from {r['window']}: every claim is about {emptied[key]}"}
+        kept.append(r)
+    return kept, moved
 
 
 def _next_id(rows):
@@ -192,13 +414,18 @@ def _next_id(rows):
 def bridge(conn, deals_path=DEALS, dry_run=False):
     """Create deals.csv rows for ingested clusters not yet represented. Returns stats."""
     fieldnames, rows = load_deals(deals_path)
-    alias = cluster.alias_map_for(conn)
-    groups = _group_claims(conn, alias)
-
     # High-water mark BEFORE any deletion. Computing it after the scrub lets a
     # deleted max id be handed to the next created deal, which then inherits the
     # dead row's orphaned claims.
     next_id = _next_id(rows)
+    if dry_run:
+        conn = store.scratch_copy(conn)      # refiling moves claims; preview on a copy
+    rows, refiled = refile_windows(conn, rows, _ledger_claims(deals_path))
+
+    alias = cluster.alias_map_for(conn)
+    # Live claims drive everything below; clusters that are ALL retrospective story are
+    # never created, and an existing machine row built on one is relabelled historical.
+    groups, historical = _split_retro(conn, _all_claims(conn, alias))
 
     # Retroactive denylist enforcement (2026-07-05): rows created BEFORE a name
     # landed on the denylist survived forever — the filter gated creation and
@@ -210,7 +437,10 @@ def bridge(conn, deals_path=DEALS, dry_run=False):
     if scrubbed:
         rows = [r for r in rows if r not in scrubbed]
 
+    relabelled = relabel_historical(rows, historical, alias)
+    revived = reopen_historical(rows, groups, alias)   # before refresh, so it refreshes too
     refreshed = refresh_and_reopen(conn, rows, alias, groups)
+    refreshed["reopened"] = revived + refreshed["reopened"]
 
     existing = _existing_keys(rows, alias)
 
@@ -245,11 +475,12 @@ def bridge(conn, deals_path=DEALS, dry_run=False):
         existing[key] = row                 # guard against dup keys within one run
         created.append(row)
 
-    dirty = created or scrubbed or refreshed["refreshed"] or refreshed["reopened"]
+    dirty = refiled or created or scrubbed or relabelled or refreshed["refreshed"] or refreshed["reopened"]
     if dirty and not dry_run:
         write_atomic(deals_path, fieldnames, rows)
     return {"created": created, "attached": attached, "excluded": excluded,
-            "scrubbed": scrubbed, **refreshed}
+            "scrubbed": scrubbed, "historical": relabelled, "refiled": refiled,
+            "retro_skipped": [k for k in historical if k not in existing], **refreshed}
 
 
 def _load_claims_csv(path):
@@ -278,11 +509,32 @@ def bridge_claims(conn, deals_path=DEALS, claims_path=CLAIMS_CSV, dry_run=False)
     key_to_deal = _existing_keys(deal_rows, alias)
 
     # Companion to the deals scrub: machine-appended claims whose deal no longer
-    # exists (e.g. a denylisted player's row was scrubbed) must not linger.
+    # exists (e.g. a denylisted player's row was scrubbed) must not linger. Nor may a
+    # machine claim filed from a retrospective story (claim 995: BBC's "I was close to
+    # joining Liverpool in 2016" as an `advanced` claim) -- promoted, it would score
+    # the outlet on a call it never made. Hand-curated (YES) claims are never auto-pruned.
     live_ids = {r.get("deal_id", "").strip() for r in deal_rows}
-    pruned = [r for r in rows
-              if (r.get("verified") or "").strip().lower() == "auto"
-              and (r.get("deal_id") or "").strip() not in live_ids]
+    auto = [r for r in rows if (r.get("verified") or "").strip().lower() == "auto"]
+    orphaned = [r for r in auto if (r.get("deal_id") or "").strip() not in live_ids]
+    retro = [r for r in auto if r not in orphaned
+             and _is_retro_post(conn, (r.get("source_url") or "").strip(), r.get("claim_date"))]
+    # A machine claim whose store twin was refiled to a later window (refile_windows) is
+    # dropped from the old deal; the loop below appends it to the right one.
+    deal_by_id = {(r.get("deal_id") or "").strip(): r for r in deal_rows}
+    at_key = {(c.get("post_url") or "").strip(): key for key, cs in groups.items() for c in cs}
+    misfiled = []
+    for r in auto:
+        deal = deal_by_id.get((r.get("deal_id") or "").strip())
+        key = at_key.get((r.get("source_url") or "").strip())
+        if deal and key in key_to_deal and \
+                _claim_target(r.get("claim_date"), deal.get("window")) == cluster.key_window(key):
+            misfiled.append(r)
+    pruned = orphaned + retro + [r for r in misfiled if r not in retro]
+    if retro:
+        # Named in the log on purpose: CI judges each claim on its stored title + summary,
+        # so this line is the audit trail of exactly what the rule removed.
+        print(f"  pruned {len(retro)} machine claim(s) filed from a retrospective story: "
+              + ", ".join(f"{r.get('claim_id')} (deal {r.get('deal_id')})" for r in retro))
     if pruned:
         rows = [r for r in rows if r not in pruned]
         if not dry_run:
@@ -377,7 +629,11 @@ def merge_split_deals(deals_path=DEALS, claims_path=CLAIMS_CSV, dry_run=False):
         survivor = max(group, key=_row_rank)
         losers = [r for r in group if r is not survivor]
         why = None
-        if sum(1 for r in group if _is_curated(r)) > 1:
+        if any((r.get("outcome") or "").strip().lower() == HISTORICAL for r in group):
+            # A historical row is a correction, not a live deal: folding a live twin into
+            # it strands the live claims, folding it away deletes the correction.
+            why = "one row is historical (a correction) -- a human must decide"
+        elif sum(1 for r in group if _is_curated(r)) > 1:
             why = "two curated rows -- a human must decide"
         elif any(_is_curated(r) for r in losers):
             why = "the losing row is curated and is never auto-deleted"
@@ -466,6 +722,11 @@ def _print(stats, dry_run):
     if stats.get("deferred"):
         print(f"  {len(stats['deferred'])} more re-open(s) deferred to the next run "
               f"(cap {MAX_REOPENS}): {', '.join(stats['deferred'])}")
+    for did, player in stats.get("historical", []):
+        print(f"  deal {did} ({player}) -> {HISTORICAL}: every source is a retrospective story")
+    if stats.get("retro_skipped"):
+        print(f"  {len(stats['retro_skipped'])} retrospective-only cluster(s) not bridged: "
+              f"{', '.join(stats['retro_skipped'])}")
     excluded = len(stats.get("excluded", []))
     excl_note = f" {excluded} non-player cluster(s) filtered (manager/women)." if excluded else ""
     if not stats["created"]:

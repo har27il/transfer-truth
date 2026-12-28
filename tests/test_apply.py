@@ -213,3 +213,89 @@ def test_atomic_write_leaves_original_intact_on_crash(tmp_path, monkeypatch):
     assert p.read_text("utf-8") == before
     leftovers = [f for f in p.parent.iterdir() if f.name.startswith(".deals.")]
     assert leftovers == [], f"temp files leaked: {leftovers}"
+
+
+# ---- time budget: stop early and keep what was resolved (2026-12-28) ----
+
+def _unknown(i, window="2026-summer"):
+    return {"deal_id": str(i), "player": f"P{i}", "from_club": "A", "to_club": "B",
+            "window": window, "outcome": "unknown", "verified": "auto", "notes": ""}
+
+
+def test_a_spent_budget_keeps_the_results_it_has(monkeypatch):
+    """The step saves only at the end, so running past its 20 minutes lost every result."""
+    from outcome import apply as ap
+    clock = [0.0]
+    monkeypatch.setattr(ap.time, "monotonic", lambda: clock[0])
+
+    def slow(row):
+        clock[0] += 10
+        return {"status": "moved", "joined_club": "B", "evidence": "e", "window_closed": True}
+
+    rows = [_unknown(i) for i in range(5)]
+    changes = ap.resolve_unknowns(rows, slow, concurrency=1, budget=25)
+    assert len(changes) == 3
+    assert sorted(r["outcome"] for r in rows) == ["completed"] * 3 + ["unknown"] * 2
+
+
+def test_with_a_budget_no_deal_is_always_last(monkeypatch):
+    """A fixed order would retry the same first deals every run and starve the rest."""
+    from outcome import apply as ap
+    clock = [0.0]
+    monkeypatch.setattr(ap.time, "monotonic", lambda: clock[0])
+    tried = set()
+
+    def slow(row):
+        clock[0] += 10
+        tried.add(row["deal_id"])
+        raise TimeoutError
+
+    for _run in range(60):                    # each run has time for 2 of the 10 deals
+        ap.resolve_unknowns([_unknown(i) for i in range(10)], slow, concurrency=1, budget=15)
+    assert len(tried) == 10
+
+
+def test_the_budget_leaves_room_for_a_slow_last_deal():
+    """Work in flight at the budget must finish and save before the step is killed."""
+    import re
+    from pathlib import Path
+    yml = (Path(apply_mod.ROOT) / ".github/workflows/update-site.yml").read_text(encoding="utf-8")
+    step = yml[yml.index("- name: Resolve outcomes"):]
+    limit = int(re.search(r"timeout-minutes: (\d+)", step).group(1)) * 60
+    budget = int(re.search(r"RESOLVE_BUDGET_SECONDS: '(\d+)'", step).group(1))
+    assert limit - budget >= 2 * 3 * 90       # twice the model's worst case, for the fetches
+
+
+def test_a_run_where_most_lookups_fail_is_reported_as_broken(tmp_path):
+    from outcome import apply as ap
+
+    def broken(row):
+        if row["deal_id"] == "0":
+            return {"status": "moved", "joined_club": "B", "evidence": "e", "window_closed": True}
+        if row["deal_id"] == "1":
+            return {"status": "unclear", "joined_club": None, "evidence": ap.source.UNPARSED}
+        raise TimeoutError("slow model")
+
+    p = tmp_path / "deals.csv"
+    _write(p, [_unknown(i) for i in range(6)])
+    stats = {}
+    ap.apply(p, broken, rebuild=False, stats=stats)
+    assert stats == {"attempts": 6, "failures": 5}
+    assert _read(p)[0]["outcome"] == "completed"           # the good result is still saved
+    assert ap.mostly_failed(stats)
+    assert not ap.mostly_failed({"attempts": 6, "failures": 2})
+    assert not ap.mostly_failed({"attempts": 2, "failures": 2})   # too few to judge
+
+
+def test_deals_that_never_reached_the_model_do_not_hide_a_broken_one():
+    from outcome import apply as ap
+
+    def resolver(row):
+        if int(row["deal_id"]) < 12:
+            return ap.source.resolve(row["player"], row["window"], fetch=lambda p: "")
+        raise RuntimeError("404")
+
+    stats = {}
+    ap.resolve_unknowns([_unknown(i) for i in range(20)], resolver, stats=stats)
+    assert stats == {"attempts": 8, "failures": 8}
+    assert ap.mostly_failed(stats)

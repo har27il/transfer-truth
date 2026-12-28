@@ -348,3 +348,58 @@ def test_sky_feed_is_football_only_not_mixed_multisport():
     sky = sources.DEFAULT_FEEDS["Sky Sports"]
     assert "skysports.com/rss/12691" in sky, f"Sky feed regressed to a mixed feed: {sky}"
     assert "/12040" not in sky
+
+
+def test_claims_are_filed_under_the_window_their_date_belongs_to():
+    """TODOS 0d: every claim used to be keyed to one hard-coded window, so an October
+    rumour about January landed on a closed summer deal."""
+    def analyze(text):
+        return {"is_transfer_claim": True, "player": "Adam Wharton", "from_club": "Crystal Palace",
+                "to_club": "Liverpool", "stage": "interest", "implied_p": 0.15, "source_name": None,
+                "source_identifiable": False, "direction_confidence": 0.9, "fee_eur": None}
+    post = {"url": "o", "source": "BBC Sport", "title": "Liverpool eye Wharton for January",
+            "summary": "", "published": "Thu, 15 Oct 2026 09:00:00 GMT"}
+    conn = _conn()
+    pipeline.run(conn, sources_fn=lambda: [post], analyze_fn=analyze)       # no window given
+    assert store.deal_keys(conn) == [cluster.deal_key("Adam Wharton", "2027-winter")]
+    conn2 = _conn()
+    pipeline.run(conn2, sources_fn=lambda: [post], analyze_fn=analyze, window="2025-summer")
+    assert store.deal_keys(conn2) == [cluster.deal_key("Adam Wharton", "2025-summer")]  # explicit wins
+
+
+def test_the_log_warns_when_the_window_calendar_runs_out(capsys):
+    """Past the calendar a claim falls back to DEFAULT_WINDOW. That must be loud in the
+    CI log (a GitHub ::warning:: annotation), not a silent misfiling."""
+    def analyze(text):
+        return {"is_transfer_claim": True, "player": "Adam Wharton", "from_club": None,
+                "to_club": "Liverpool", "stage": "interest", "implied_p": 0.15, "source_name": None,
+                "source_identifiable": False, "direction_confidence": 0.9, "fee_eur": None}
+    post = {"url": "f", "source": "BBC Sport", "title": "Liverpool eye Wharton", "summary": "",
+            "published": "Tue, 01 Jun 2027 09:00:00 GMT"}
+    pipeline.run(_conn(), sources_fn=lambda: [post], analyze_fn=analyze)
+    out = capsys.readouterr().out
+    assert "::warning::" in out and "WINDOW_BOUNDS" in out
+
+
+def test_a_claim_past_the_calendar_is_not_misfiled_and_stays_recoverable():
+    """Review #6: past the calendar, claims fell back to the long-closed default window
+    and attached to settled deals. Now they are held back (loud warning, no claim, no
+    disposition), so a backfill recovers them once the next season's dates are added."""
+    from ingest import backfill
+    def analyze(text):
+        return {"is_transfer_claim": True, "player": "Adam Wharton", "from_club": None,
+                "to_club": "Liverpool", "stage": "interest", "implied_p": 0.15, "source_name": None,
+                "source_identifiable": False, "direction_confidence": 0.9, "fee_eur": None}
+    post = {"url": "late", "source": "BBC Sport", "title": "Liverpool eye Wharton", "summary": "",
+            "published": "Tue, 01 Jun 2027 09:00:00 GMT"}
+    conn = _conn()
+    pipeline.run(conn, sources_fn=lambda: [post], analyze_fn=analyze)
+    assert store.counts(conn)["claims"] == 0
+    assert "late" in [p["url"] for p in backfill.claimless_posts(conn, "2000-01-01")]
+
+
+def test_the_calendar_warns_ninety_days_before_it_runs_out():
+    from datetime import date
+    assert pipeline.calendar_warning(date(2026, 9, 27)) is None
+    msg = pipeline.calendar_warning(date(2026, 12, 20))
+    assert msg and msg.startswith("::warning::") and "WINDOW_BOUNDS" in msg

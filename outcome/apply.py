@@ -20,8 +20,10 @@ Usage:
 """
 import csv
 import os
+import random
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
@@ -30,7 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from outcome import source
-from outcome.detect import classify, COMPLETED, COLLAPSED
+from outcome.detect import classify, normalize_move_date, COMPLETED, COLLAPSED
 
 DEALS = ROOT / "ground-truth" / "deals.csv"
 RESOLVED = (COMPLETED, COLLAPSED)
@@ -38,6 +40,18 @@ RESOLVED = (COMPLETED, COLLAPSED)
 # down without a code change if the free tier starts 429ing (same pattern as
 # NIM_TIMEOUT / NIM_CONCURRENCY / WIKI_MIN_INTERVAL elsewhere in this repo).
 RESOLVE_CONCURRENCY = int(os.environ.get("RESOLVE_CONCURRENCY", "4"))
+# Seconds after which no NEW deal is started (0 = no limit). Results are written only when
+# the loop ends, so a run killed at the workflow's step limit used to lose all of them.
+RESOLVE_BUDGET_SECONDS = float(os.environ.get("RESOLVE_BUDGET_SECONDS", "0"))
+_SKIPPED = object()
+FAIL_MIN_ATTEMPTS, FAIL_RATE_LIMIT = 5, 0.5
+
+
+def mostly_failed(stats):
+    """True when most lookups errored or came back unreadable: a broken or too-slow model,
+    not a few awkward deals. Same idea as ingest.pipeline.failure_rate_exceeded."""
+    n = stats.get("attempts", 0)
+    return n >= FAIL_MIN_ATTEMPTS and stats["failures"] / n > FAIL_RATE_LIMIT
 
 
 def _default_resolver(row):
@@ -89,11 +103,17 @@ def _record(row, res, changes, i, total):
     row["outcome_date"] = date.today().isoformat()
     row["outcome_source_url"] = "https://en.wikipedia.org/wiki/" + row["player"].replace(" ", "_")
     ev = (res.get("evidence") or "").strip()
-    row["notes"] = f"[auto] {reason}" + (f" | {ev}" if ev else "")
+    # Record the move_date the verdict rested on: the bridge's Gate C re-checks recorded
+    # collapses, and re-checking WITHOUT it made the two disagree and flip-flop a row
+    # between collapsed and unknown on every run (2026-09-27 review).
+    md = normalize_move_date(res.get("move_date"))
+    row["notes"] = (f"[auto] {reason}" + (f" (move_date {md})" if md else "")
+                    + (f" | {ev}" if ev else ""))
     changes.append((row["deal_id"], row["player"], outcome, reason))
 
 
-def resolve_unknowns(rows, resolver=_default_resolver, concurrency=None):
+def resolve_unknowns(rows, resolver=_default_resolver, concurrency=None, budget=None,
+                     stats=None):
     """Mutate rows in place for any newly-resolved deal. Returns list of changes.
 
     The resolver call is network+LLM bound (~12-18s per deal, dominated by the NIM
@@ -127,6 +147,14 @@ def resolve_unknowns(rows, resolver=_default_resolver, concurrency=None):
                if (r.get("outcome") or "").strip().lower() in ("", "unknown")]
     if not pending:
         return []
+    budget = RESOLVE_BUDGET_SECONDS if budget is None else budget
+    if budget:
+        random.shuffle(pending)      # a run may not finish; no deal should always be last
+        deadline, call = time.monotonic() + budget, resolver
+
+        def resolver(row):
+            return call(row) if time.monotonic() < deadline else _SKIPPED
+    skipped = failures = no_page = 0
     n = RESOLVE_CONCURRENCY if concurrency is None else concurrency
     workers = max(1, min(n, len(pending)))
     total = len(pending)
@@ -142,7 +170,13 @@ def resolve_unknowns(rows, resolver=_default_resolver, concurrency=None):
                 except Exception as e:  # one deal's network/API failure != abort the batch
                     print(f"  ! resolve failed for deal {r.get('deal_id')} {r.get('player')}: {e}",
                           flush=True)
+                    failures += 1
                     continue
+                if res is _SKIPPED:
+                    skipped += 1
+                    continue
+                failures += res.get("evidence") == source.UNPARSED
+                no_page += not res.get("asked_model", True)
                 _record(r, res, changes, i, total)
     else:
         for i, r in enumerate(pending, 1):
@@ -151,8 +185,22 @@ def resolve_unknowns(rows, resolver=_default_resolver, concurrency=None):
             except Exception as e:
                 print(f"  ! resolve failed for deal {r.get('deal_id')} {r.get('player')}: {e}",
                       flush=True)
+                failures += 1
                 continue
+            if res is _SKIPPED:
+                skipped += 1
+                continue
+            failures += res.get("evidence") == source.UNPARSED
+            no_page += not res.get("asked_model", True)
             _record(r, res, changes, i, total)
+    if skipped:
+        print(f"::notice::time budget reached; {skipped} of {total} deal(s) left for the "
+              "next run.", flush=True)
+    if no_page:
+        print(f"  {no_page} of {total} deal(s) had no usable Wikipedia page.", flush=True)
+    if stats is not None:
+        # Only lookups that reached the model can say whether the model is broken.
+        stats.update(attempts=total - skipped - no_page, failures=failures)
     return changes
 
 
@@ -166,9 +214,9 @@ def rescore_and_rebuild():
 
 
 def apply(deals_path=DEALS, resolver=_default_resolver, dry_run=False, rebuild=True,
-          concurrency=None):
+          concurrency=None, stats=None):
     fieldnames, rows = load_deals(deals_path)
-    changes = resolve_unknowns(rows, resolver, concurrency=concurrency)
+    changes = resolve_unknowns(rows, resolver, concurrency=concurrency, stats=stats)
     if not changes:
         print("No unknown deals resolved - nothing to write.")
         return changes
@@ -197,4 +245,10 @@ def apply(deals_path=DEALS, resolver=_default_resolver, dry_run=False, rebuild=T
 
 
 if __name__ == "__main__":
-    apply(dry_run="--dry-run" in sys.argv)
+    stats = {}
+    apply(dry_run="--dry-run" in sys.argv, stats=stats)
+    if mostly_failed(stats):
+        # After the save, so good results are kept; red so "Flag degraded resolve" fires.
+        print(f"::error::{stats['failures']} of {stats['attempts']} outcome lookups failed - "
+              "the model or provider is broken or too slow.")
+        sys.exit(1)

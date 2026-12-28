@@ -50,7 +50,11 @@ USER_AGENT = "TransferMarket/0.1 (outcome-detection; research; contact via repo)
 # of a collapse. Add windows here as they are tracked.
 WINDOW_CLOSE = {
     "2025-summer": date(2025, 9, 2),
+    "2026-winter": date(2026, 2, 2),
     "2026-summer": date(2026, 9, 1),
+    # Premier League: closes 23:00 GMT Mon 1 Feb 2027 (site/windows.py). Without this
+    # entry no winter rumour could ever be graded a collapse (TODOS 0d).
+    "2027-winter": date(2027, 2, 1),
 }
 
 
@@ -225,15 +229,26 @@ _SYS = ("You verify football (soccer) transfers from an encyclopedia extract. "
         "Report only what the text states; never guess. Output strict JSON only.")
 
 
+def _window_dates(window):
+    from outcome.detect import WINDOW_BOUNDS, accepted_span
+    if window not in WINDOW_BOUNDS:
+        return ""
+    opens, closes = WINDOW_BOUNDS[window]
+    lo, hi = accepted_span(window)
+    return f" (open {opens} to {closes}; count only moves dated {lo} to {hi})"
+
+
 def _build_prompt(text, player, window):
     return (
         f"Player: {player}\n"
-        f"Transfer window: {window} (treat 'summer 2025' as ~1 June to 2 September 2025).\n\n"
+        f"Transfer window: {window}{_window_dates(window)}.\n\n"
         "Using ONLY the text below, determine what this player ACTUALLY did in THIS "
-        "window. Ignore moves in any other window (e.g. January 2026).\n\n"
+        "window. Ignore moves in any other window.\n\n"
         "Return JSON with exactly these keys:\n"
         '  "status": "moved" | "stayed" | "unclear"\n'
         '  "joined_club": "<full club name if status=moved, else null>"\n'
+        '  "move_date": "<date of the move your evidence describes, as YYYY-MM-DD, or YYYY-MM '
+        'if only the month is given, or null if the text gives no date>"\n'
         '  "evidence": "<one short quote or fact from the text, with a date if present>"\n\n'
         "Definitions:\n"
         "- moved: the text clearly says he transferred to and signed for a club DURING this window.\n"
@@ -244,6 +259,9 @@ def _build_prompt(text, player, window):
     )
 
 
+UNPARSED = "could not parse model output"
+
+
 def _parse_json_object(raw):
     """Lenient: reuse the engine's hardened parser (strips <think> blocks,
     balanced-brace fallback) so a reasoning model's transcript parses instead of
@@ -252,8 +270,8 @@ def _parse_json_object(raw):
     from engine.run import parse_engine_json
     obj = parse_engine_json(raw or "")
     if not isinstance(obj, dict):
-        return {"status": "unclear", "joined_club": None,
-                "evidence": "could not parse model output"}
+        return {"status": "unclear", "joined_club": None, "move_date": None,
+                "evidence": UNPARSED}
     status = str(obj.get("status", "unclear")).strip().lower()
     if status not in ("moved", "stayed", "unclear"):
         status = "unclear"
@@ -264,7 +282,11 @@ def _parse_json_object(raw):
             joined = None
     else:
         joined = None
-    return {"status": status, "joined_club": joined,
+    # The date of the move the evidence describes: detect.classify refuses a verdict when
+    # it falls outside the deal's window (TODOS 0a). A non-string is treated as no date.
+    move_date = obj.get("move_date")
+    move_date = move_date.strip() or None if isinstance(move_date, str) else None
+    return {"status": status, "joined_club": joined, "move_date": move_date,
             "evidence": str(obj.get("evidence", ""))[:300]}
 
 
@@ -277,7 +299,11 @@ def extract_resolution(text, player, window, model=None):
         raise RuntimeError(
             "NVIDIA_API_KEY not set. Get a free key at https://build.nvidia.com and "
             "export NVIDIA_API_KEY=... (or inject a fake `extract` in tests).")
-    client = OpenAI(base_url=NIM_BASE, api_key=key)
+    from engine.run import finished_text, DEFAULT_MAX_TOKENS   # shared cap + truncation log
+    # Without this the SDK waits 10 minutes per call, inside a 20-minute workflow step.
+    # A timed-out deal stays unknown and is retried next run.
+    client = OpenAI(base_url=NIM_BASE, api_key=key,
+                    timeout=float(os.environ.get("NIM_TIMEOUT", "90")))
     resp = client.chat.completions.create(
         model=model or NIM_MODEL,
         messages=[{"role": "system", "content": _SYS},
@@ -285,9 +311,9 @@ def extract_resolution(text, player, window, model=None):
         temperature=0,
         # Same reasoning-headroom rule as engine/run.py: a <think> preamble must
         # not eat the budget before the JSON is emitted.
-        max_tokens=int(os.environ.get("NIM_MAX_TOKENS", "2048")),
+        max_tokens=int(os.environ.get("NIM_MAX_TOKENS", DEFAULT_MAX_TOKENS)),
     )
-    return _parse_json_object(resp.choices[0].message.content or "")
+    return _parse_json_object(finished_text(resp, f"resolution of {player}"))
 
 
 def resolve(player, window, from_club=None, fetch=None, extract=extract_resolution):
@@ -304,12 +330,13 @@ def resolve(player, window, from_club=None, fetch=None, extract=extract_resoluti
     text = fetch(player) if fetch is not None else fetch_player_text(player, prefer_club=from_club)
     if not text:
         return {"status": "unclear", "joined_club": None,
-                "evidence": "no Wikipedia text found", "window_closed": closed}
+                "evidence": "no Wikipedia text found", "window_closed": closed,
+                "asked_model": False}
     if from_club and not club_token_in_text(from_club, text):
         return {"status": "unclear", "joined_club": None,
                 "evidence": f"page sanity check failed: '{from_club}' not found on the "
                             f"fetched page for {player} (possible wrong/ambiguous page)",
-                "window_closed": closed}
+                "window_closed": closed, "asked_model": False}
     res = extract(text, player, window)
     res.setdefault("window_closed", closed)
     return res

@@ -175,3 +175,10 @@ def test_hyphenated_and_apostrophe_names_are_caught():
     assert is_known_non_player("Aggie Beever-Jones")
     assert is_known_non_player("Denise O'Sullivan")
     assert not is_known_non_player("Yan Diomande")
+
+
+def test_2026_12_28_audit_names_are_not_player_transfers():
+    from ingest.exclude import is_known_non_player
+    for n in ("Mauricio Pochettino", "Fabian Hürzeler", "Eddie Howe", "Vitor Matos",
+              "Graeme Souness", "Carla Ward", "Akane Okuma"):
+        assert is_known_non_player(n), n
