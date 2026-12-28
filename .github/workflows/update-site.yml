@@ -209,7 +209,7 @@ jobs:
       # match itself.)
       - name: Guard - no leaked secrets in tracked files
         run: |
-          if git grep -nI -E '(nvapi-[A-Za-z0-9_-]{10,}|lsv2_pt_[A-Za-z0-9_-]{10,})' -- . ':!.github'; then
+          if git grep -nI --untracked -E '(nvapi-[A-Za-z0-9_-]{10,}|lsv2_pt_[A-Za-z0-9_-]{10,})' -- . ':!.github'; then
             echo "::error::Possible API key found in a tracked file"; exit 1
           fi
 

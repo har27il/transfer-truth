@@ -92,3 +92,14 @@ def test_a_broken_data_step_warns_but_never_stops_the_daily_update(tmp_path):
     run = subprocess.run(["bash", "-e", "-c", broken + "\necho carried on"], cwd=tmp_path,
                          stdin=subprocess.DEVNULL, capture_output=True, text=True)
     assert run.returncode == 0 and "::warning::" in run.stdout and "carried on" in run.stdout
+
+
+@pytest.mark.skipif(not shutil.which("git") or not shutil.which("bash"), reason="git or bash not available")
+def test_leaked_key_check_sees_files_added_by_this_very_run(tmp_path):
+    _git(tmp_path, "init", "-q")
+    guard = _line("if git grep").removeprefix("if ").removesuffix("; then")
+    look = lambda: subprocess.run(["bash", "-c", guard], cwd=tmp_path, stdin=subprocess.DEVNULL, capture_output=True).returncode
+    (tmp_path / "data.js").write_text("nothing here", encoding="utf-8")
+    assert look() == 1
+    (tmp_path / "data.js").write_text("nvapi" + "-abcdefghijkl", encoding="utf-8")   # split: this file is scanned too
+    assert look() == 0

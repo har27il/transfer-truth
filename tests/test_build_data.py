@@ -99,6 +99,42 @@ def test_a_move_to_the_club_he_is_already_at_names_no_club(world):
     assert p["from"] == "Middlesbrough" and p["to"] == [[None, 2]]
 
 
+def test_news_that_he_is_staying_never_raises_the_chance_of_leaving(world):
+    world.claim("Stay Example", "Leeds", "Arsenal", "interest", 5)
+    world.claim("Stay Example", "Leeds", "Leeds United", "agreement", 1)      # a new contract
+    [p] = world.build()["players"]
+    assert p["to"] == [["Arsenal", 15]] and len(p["reports"]) == 2
+
+
+def test_a_deal_agreed_elsewhere_ends_the_earlier_rumour_but_mere_talks_do_not(world):
+    world.claim("Hijack Example", "Leeds", "Arsenal", "agreement", 18)
+    world.claim("Hijack Example", "Leeds", "Chelsea", "here_we_go", 1)
+    world.claim("Open Example", "Leeds", "Arsenal", "interest", 18)
+    world.claim("Open Example", "Leeds", "Chelsea", "talks", 1)
+    world.claim("Dispute Example", "Leeds", "Arsenal", "here_we_go", 3)
+    world.claim("Dispute Example", "Leeds", "Chelsea", "agreement", 1)        # weaker: both stand
+    to = {p["n"]: p["to"] for p in world.build()["players"]}
+    assert to["Hijack Example"] == [["Chelsea", 99]]
+    assert to["Open Example"] == [["Chelsea", 35], ["Arsenal", 15]]
+    assert to["Dispute Example"] == [["Arsenal", 99], ["Chelsea", 80]]
+
+
+def test_one_entry_per_player_across_a_window_changeover(world):
+    world.claim("Ann Example", "Leipzig", "Arsenal", "interest", 5)
+    world.claim("Ann Example", "Leipzig", "Arsenal", "talks", 1)
+    world.conn.execute("UPDATE claims SET deal_key = 'ann example|2027-summer' WHERE stage = 'talks'")
+    assert len(build_feed.load_live(world.conn, TODAY)[0]) == 2                # really is split
+    [p] = world.build()["players"]
+    assert p["id"] == "ann-example" and len(p["reports"]) == 2 and p["to"] == [["Arsenal", 35]]
+
+
+def test_a_quiet_market_clears_the_old_rumours_and_keeps_the_rest(world):
+    world.claim("Old Example", "Leipzig", "Arsenal", "talks", days_ago=30)
+    world.deals = [_deal("1", "Checked Old", "A Town", "B Town")]
+    data = world.build()
+    assert data["players"] == [] and len(data["done"]) == 1 and len(data["news"]) == 1
+
+
 def test_settled_deals_and_non_players_never_show_as_live(world):
     world.claim("Gone Example", "Leipzig", "Arsenal", "talks")
     world.claim("Xabi Alonso", "Leverkusen", "Chelsea", "interest")
@@ -126,6 +162,8 @@ AUTO = "[auto] player joined Leeds - the rumoured destination"
     (AUTO + " | In July 2026, he signed a five-year deal.", ""),
     (AUTO + " | He will leave on 30 June 2026, upon the expiry of his contract.", ""),
     (AUTO + " | Released on 1 July 2026, he signed on 9 July 2026.", ""),            # which one?
+    (AUTO + " | On 2nd July 2026, he signed.", "2026-07-02"),
+    (AUTO + " | Under contract until 30 June 2026, he then signed.", ""),
     (AUTO + " | On 25 July 2026, he signed.", ""),                                   # after we checked
 ])
 def test_a_signing_date_is_shown_only_when_known(notes, expected):
@@ -158,6 +196,22 @@ def test_reporters_only_get_credit_for_calls_made_before_the_announcement(world)
     [r] = world.build()["reporters"]
     assert (r["n"], r["hit"], r["miss"]) == ("Early", 1, 1)
     assert [c[4] for c in r["calls"] if c[5]] == ["agreement"]
+
+
+def test_an_unknown_announcement_day_earns_no_credit(world):
+    """outcome_date on a machine row is the day WE checked, which can be weeks late."""
+    world.claim("Live Example", "Leipzig", "Arsenal", "talks")
+    world.deals = [_deal("1", "No Date", "A Town", "B Town", notes=AUTO + " | In July 2026, he signed."),
+                   _deal("2", "Club Said So", "A Town", "B Town", notes=AUTO + " | In July 2026, he signed."),
+                   _deal("3", "Two Dates", "A Town", "B Town",
+                         notes=AUTO + " | Agreed on 2nd June 2026, he signed on 9 July 2026.")]
+    world.claims = [_report("1", "Paper", "2026-07-10", "talks"),
+                    _report("2", "Paper", "2026-07-04", "talks"),
+                    _report("2", "Paper", "2026-07-08", "talks"),
+                    _report("2", "Club", "2026-07-06", "official", verified="auto"),
+                    _report("3", "Paper", "2026-06-20", "advanced")]
+    [r] = world.build()["reporters"]
+    assert [(c[1], c[0]) for c in r["calls"]] == [("Club Said So", "2026-07-04")] and r["ann"] == 2
 
 
 def test_news_is_newest_first_plain_text_and_safe_links_only(world):
