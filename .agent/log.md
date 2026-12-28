@@ -127,7 +127,7 @@ One entry per task: date, commit, what changed, how it was verified.
   `build_feed.load_live` so both use the same list. Lauren Davidson (deal 512) is excluded.
 - **Verified:** `pytest -q` 402 passed, 4 skipped. Every guard was removed in turn and caught. The
   current feed built from the same store before and after is identical. The data file was built
-  from 999 real reports in the ledger: 15 live players, 101 finished moves.
+  from 999 real reports in the ledger: 15 live players, 100 finished moves.
 - **Not proven:** the run on GitHub, whose store also holds posts that made no rumour.
 - **/code-review:** 5 important findings and 1 nit, all fixed with a test each: news of a player
   staying raised his chance of leaving; old rumours stayed when the market went quiet; calls got
@@ -139,3 +139,5 @@ One entry per task: date, commit, what changed, how it was verified.
   agreement days and future dates were shown as signing days; women's signings, last season's
   dates and "BST" times could slip in. The ledger has no per-report club, so a call now counts
   only if its headline names the club. `scoring/score.py` has the same weakness (not changed).
+- **Re-check of that fix (same tab, 2030501):** all 9 fixed, nothing important new. Left as rare:
+  short nicknames ("Madrid", "Inter") can match a second club, and the list of women's names has gaps.
