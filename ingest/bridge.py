@@ -321,11 +321,20 @@ def _claim_target(claim_date, window):
         return None
 
 
+def _ledger_dates(deals_path):
+    """{deal_id: [claim_date]} from the journalist_claims.csv beside this deals.csv."""
+    path, out = Path(deals_path).with_name(CLAIMS_CSV.name), {}
+    if path.exists():
+        for c in _load_claims_csv(path)[1]:
+            out.setdefault((c.get("deal_id") or "").strip(), []).append(c.get("claim_date"))
+    return out
+
+
 def _canonical(key, alias):
     return alias.get(key, key)
 
 
-def refile_windows(conn, rows):
+def refile_windows(conn, rows, ledger_dates=None):
     """Move claims stored under a window that had already shut to the one their date belongs
     to, and take their machine-made deal rows with them. Returns (rows, claims moved).
 
@@ -341,7 +350,10 @@ def refile_windows(conn, rows):
     left keeps them, and bridge() opens the January deal as usual.
 
     "Every claim" means every claim about the PLAYER: "Nusa" and "Antonio Nusa" count as
-    one, by the usual alias rule, whether the short name is in the store or the ledger."""
+    one, by the usual alias rule, whether the short name is in the store or the ledger.
+    `ledger_dates` ({deal_id: [claim_date]}, from journalist_claims.csv) counts too: the
+    store is an evictable cache and may have forgotten a summer claim the ledger kept."""
+    ledger_dates = ledger_dates or {}
     profiles = cluster.cluster_profiles(conn)
     for r in rows:
         profiles.setdefault(cluster.deal_key(r.get("player", ""), r.get("window", "")), r)
@@ -349,7 +361,7 @@ def refile_windows(conn, rows):
     row_key = lambda r: _canonical(cluster.deal_key(r.get("player", ""), r.get("window", "")), alias)
     settled = {row_key(r) for r in rows
                if _is_curated(r) or (r.get("outcome") or "").strip().lower() == "completed"}
-    moved, emptied = 0, {}
+    moved, emptied, renamed = 0, {}, {}
     for key, raws in cluster.group_keys(store.deal_keys(conn), alias).items():
         if key in settled:
             continue
@@ -360,7 +372,7 @@ def refile_windows(conn, rows):
             continue
         # The whole group takes the full name, including summer claims that stay: once the
         # twins sit in different windows the alias rule can no longer pair them up.
-        full = profiles[key]["player"]
+        full = renamed[key] = profiles[key]["player"]
         for c in claims:
             t = _claim_target(c.get("claim_date"), window) or window
             store.move_claim(conn, c["id"], f"{name}|{t}",
@@ -371,12 +383,15 @@ def refile_windows(conn, rows):
     kept, taken = [], {row_key(r) for r in rows}
     for r in rows:
         key = row_key(r)
-        if key in emptied and not _is_curated(r):
+        if key in renamed and cluster.normalize_name(r["player"]) != key.rpartition("|")[0]:
+            r = {**r, "player": renamed[key]}    # follow the claims, or bridge() adds a twin
+        dates = ledger_dates.get((r.get("deal_id") or "").strip(), [])
+        if key in emptied and all(_claim_target(d, r["window"]) for d in dates):
             target = f"{key.rpartition('|')[0]}|{emptied[key]}"
             if target in taken:
                 continue                      # a second machine row for the same January deal
             taken.add(target)
-            r = {**r, "player": profiles[key]["player"], "window": emptied[key],
+            r = {**r, "window": emptied[key],
                  "outcome": "unknown", "verified": "auto",
                  "outcome_date": "", "outcome_source_url": "",
                  "notes": f"[auto] refiled from {r['window']}: every claim is about {emptied[key]}"}
@@ -398,7 +413,7 @@ def bridge(conn, deals_path=DEALS, dry_run=False):
     next_id = _next_id(rows)
     if dry_run:
         conn = store.scratch_copy(conn)      # refiling moves claims; preview on a copy
-    rows, refiled = refile_windows(conn, rows)
+    rows, refiled = refile_windows(conn, rows, _ledger_dates(deals_path))
 
     alias = cluster.alias_map_for(conn)
     # Live claims drive everything below; clusters that are ALL retrospective story are

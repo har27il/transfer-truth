@@ -164,9 +164,9 @@ jobs:
           # If the resolve log starts showing 429s, DIAL THIS DOWN to 2 -- it needs no
           # code change, the default lives in outcome/apply.py RESOLVE_CONCURRENCY.
           RESOLVE_CONCURRENCY: '4'
-          # Start no new deal after 15 min, so the results are saved before the 20-min step
-          # limit (a call in flight can take up to 3 x NIM_TIMEOUT). Leftovers go next run.
-          RESOLVE_BUDGET_SECONDS: '900'
+          # Start no new deal after 10 min, so the results are saved before the 20-min step
+          # limit (one deal in flight can take 3 x NIM_TIMEOUT plus Wikipedia). Leftovers go next run.
+          RESOLVE_BUDGET_SECONDS: '600'
           LANGSMITH_TRACING: 'true'
           LANGSMITH_PROJECT: 'transfer-truth'
           LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}

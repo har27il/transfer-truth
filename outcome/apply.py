@@ -20,6 +20,7 @@ Usage:
 """
 import csv
 import os
+import random
 import sys
 import tempfile
 import time
@@ -31,7 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from outcome import source
-from outcome.detect import window_for, classify, normalize_move_date, COMPLETED, COLLAPSED
+from outcome.detect import classify, normalize_move_date, COMPLETED, COLLAPSED
 
 DEALS = ROOT / "ground-truth" / "deals.csv"
 RESOLVED = (COMPLETED, COLLAPSED)
@@ -51,17 +52,6 @@ def mostly_failed(stats):
     not a few awkward deals. Same idea as ingest.pipeline.failure_rate_exceeded."""
     n = stats.get("attempts", 0)
     return n >= FAIL_MIN_ATTEMPTS and stats["failures"] / n > FAIL_RATE_LIMIT
-
-
-def budget_order(pending, today=None):
-    """Order for a run that may not finish: the current window's deals first, then the
-    backlog starting one place further on each day, so its tail is never starved."""
-    today = today or date.today()
-    current = window_for(today)
-    first = [r for r in pending if r.get("window") == current]
-    rest = [r for r in pending if r.get("window") != current]
-    k = today.toordinal() % len(rest) if rest else 0
-    return first + rest[k:] + rest[:k]
 
 
 def _default_resolver(row):
@@ -159,7 +149,7 @@ def resolve_unknowns(rows, resolver=_default_resolver, concurrency=None, budget=
         return []
     budget = RESOLVE_BUDGET_SECONDS if budget is None else budget
     if budget:
-        pending = budget_order(pending)
+        random.shuffle(pending)      # a run may not finish; no deal should always be last
         deadline, call = time.monotonic() + budget, resolver
 
         def resolver(row):

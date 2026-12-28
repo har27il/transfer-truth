@@ -238,14 +238,32 @@ def test_a_spent_budget_keeps_the_results_it_has(monkeypatch):
     assert sorted(r["outcome"] for r in rows) == ["completed"] * 3 + ["unknown"] * 2
 
 
-def test_with_a_budget_the_current_window_goes_first_and_the_rest_rotate():
-    from datetime import date
+def test_with_a_budget_no_deal_is_always_last(monkeypatch):
+    """A fixed order would retry the same first deals every run and starve the rest."""
     from outcome import apply as ap
-    rows = [_unknown(i) for i in range(4)] + [_unknown(9, "2027-winter")]
-    day = lambda d: [r["deal_id"] for r in ap.budget_order(rows, date(2027, 1, d))]
-    assert day(5)[0] == day(6)[0] == "9"
-    assert sorted(day(5)) == ["0", "1", "2", "3", "9"]
-    assert day(5)[1] != day(6)[1]            # a different backlog deal leads each day
+    clock = [0.0]
+    monkeypatch.setattr(ap.time, "monotonic", lambda: clock[0])
+    tried = set()
+
+    def slow(row):
+        clock[0] += 10
+        tried.add(row["deal_id"])
+        raise TimeoutError
+
+    for _run in range(60):                    # each run has time for 2 of the 10 deals
+        ap.resolve_unknowns([_unknown(i) for i in range(10)], slow, concurrency=1, budget=15)
+    assert len(tried) == 10
+
+
+def test_the_budget_leaves_room_for_a_slow_last_deal():
+    """Work in flight at the budget must finish and save before the step is killed."""
+    import re
+    from pathlib import Path
+    yml = (Path(apply_mod.ROOT) / ".github/workflows/update-site.yml").read_text(encoding="utf-8")
+    step = yml[yml.index("- name: Resolve outcomes"):]
+    limit = int(re.search(r"timeout-minutes: (\d+)", step).group(1)) * 60
+    budget = int(re.search(r"RESOLVE_BUDGET_SECONDS: '(\d+)'", step).group(1))
+    assert limit - budget >= 2 * 3 * 90       # twice the model's worst case, for the fetches
 
 
 def test_a_run_where_most_lookups_fail_is_reported_as_broken(tmp_path):

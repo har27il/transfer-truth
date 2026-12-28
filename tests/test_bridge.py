@@ -894,3 +894,36 @@ def test_a_dry_run_previews_the_refile_and_changes_nothing(tmp_path):
     assert stats["refiled"] == 1 and stats["created"] == []
     assert store.deal_keys(conn) == ["antonio nusa|2026-summer"]
     assert _read_deals(p)[0]["window"] == "2026-summer"
+
+
+def test_a_short_name_row_with_mixed_claims_gets_no_duplicate(tmp_path):
+    p = tmp_path / "deals.csv"
+    _write_deals(p, [_summer_row(player="Bloggs", outcome="collapsed")])
+    conn = store.connect(":memory:")
+    for who, days in (("Joe Bloggs", ["2026-08-01", "2026-11-20"]), ("Bloggs", ["2026-08-10"])):
+        _seed_cluster(conn, who, [{"to_club": "Arsenal", "date": d} for d in days],
+                      window="2026-summer")
+    want = [("1", "Joe Bloggs", "2026-summer", "collapsed"),
+            ("2", "Joe Bloggs", "2027-winter", "unknown")]
+    for _run in range(2):
+        bridge.bridge(conn, deals_path=p)
+        assert _name(_read_deals(p)) == want
+
+
+def test_a_summer_claim_only_the_ledger_remembers_keeps_the_summer_deal(tmp_path):
+    """ingest.db is an evictable cache; journalist_claims.csv can know more than it does."""
+    p, c = tmp_path / "deals.csv", tmp_path / "journalist_claims.csv"
+    _write_deals(p, [_summer_row(outcome="collapsed")])
+    _claims_file(c, [{"claim_id": "1", "deal_id": "1", "source_name": "BBC Sport",
+                      "claim_date": "2026-08-01", "stage": "talks", "verified": "auto",
+                      "source_url": "http://post/old"}])
+    conn = store.connect(":memory:")
+    _seed_cluster(conn, "Antonio Nusa", [{"to_club": "Arsenal", "date": "2026-11-20"}],
+                  window="2026-summer")
+    bridge.bridge(conn, deals_path=p)
+    bridge.bridge_claims(conn, deals_path=p, claims_path=c)
+    assert _name(_read_deals(p)) == [("1", "Antonio Nusa", "2026-summer", "collapsed"),
+                                     ("2", "Antonio Nusa", "2027-winter", "unknown")]
+    with open(c, newline="", encoding="utf-8") as f:
+        assert [(r["deal_id"], r["claim_date"]) for r in csv.DictReader(f)] == \
+            [("1", "2026-08-01"), ("2", "2026-11-20")]
