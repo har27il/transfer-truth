@@ -67,11 +67,8 @@ const surname = p => { const n = p.n.replace(/ (?:Jr\.?|Junior|Júnior)$/i, "");
 const joins = (p, t = main(p)) => t[0] ? `join ${t[0]}` : `leave ${p.from || "his club"}`;
 const ask = p => `Will ${surname(p)} ${joins(p)}?`;
 const move = (p, t) => esc(t[0] ? `${p.from ? p.from + " to " : "To "}${t[0]}` : `Leaving ${p.from || "his club"}`);
-// Reports that move this destination's number. One naming no club counts for the only club still open, as in build_data.destinations.
-const about = (p, t) => {
-  const open = p.to.filter(x => x[0] && chance(x) > 2);
-  return p.reports.filter(r => r[3] != "denied" && (r[6] == null ? !t[0] || (open.length == 1 && open[0] == t) || p.to.length == 1 : r[6] == t[0]));
-};
+// Reports that move this destination's number. Those naming no club count where build_data.py says it counted them.
+const about = (p, t) => p.reports.filter(r => r[3] != "denied" && (r[6] != null ? r[6] == t[0] : p.loose === undefined ? p.to.length == 1 : p.loose === (t[0] ?? null)));
 const furthest = (p, t) => chance(t) <= 2 ? 0 : Math.max(0, ...about(p, t).map(r => stage(r[3])[1]));
 const word = c => c <= 2 ? "Off" : c < 30 ? "Long shot" : c < 50 ? "Possible" : c < 75 ? "Likely" : "Nearly done";
 const newest = [...PL].sort((a, b) => last(b).localeCompare(last(a)));
@@ -106,12 +103,7 @@ Object.values(CL).forEach(c => c.in.sort((a, b) => chance(b[1]) - chance(a[1])))
 const CLUBS = Object.values(CL).sort((a, b) => (b.in.length + b.out.length) - (a.in.length + a.out.length) || (b.signed.length + b.sold.length) - (a.signed.length + a.sold.length) || a.n.localeCompare(b.n));
 const clubNames = CLUBS.map(c => c.n).sort((a, b) => a.localeCompare(b));
 // The shown spelling can change from day to day ("Monaco", then "AS Monaco"), so a saved name or an old link finds today's.
-const words = n => plain(n).split(/[^a-z0-9]+/).filter(w => w && w != "and");
-const clubNow = n => {
-  if (CL[n]) return n;
-  const a = words(n), fit = a.length ? CLUBS.filter(c => { const b = words(c.n); return a.every(w => b.includes(w)) || b.every(w => a.includes(w)); }) : [];
-  return fit.length == 1 ? fit[0].n : n;
-};
+const AKA = dict(Object.entries(DATA.aka || {})), clubNow = n => AKA[n] || n;
 const clubLine = c => [c.in.length ? `${c.in.length} linked in` : "", c.out.length ? `${c.out.length} could leave` : ""].filter(Boolean).join(", ") || "No live rumours";
 
 /* ---------- reporters: only calls made before the announcement count ---------- */
@@ -134,7 +126,9 @@ const reportKeys = PL.flatMap(p => p.reports.map(r => p.id + "|" + (r[4] || r[2]
 me.had = reportKeys; save("tt-me", me);
 const myClub = () => me.club ? CL[me.club] || blank(me.club) : null;
 const keyOf = (p, t = main(p)) => p.id + "|" + (t[0] || "");
-const setCall = (k, v) => { if (my[k] === v) delete my[k]; else my[k] = v; save("tt-calls", my); };
+// Another tab may have saved something since this one opened: take that in before changing anything.
+const fresh = (k, o) => { try { const v = JSON.parse(localStorage.getItem(k)); if (v && typeof v == "object") { Object.keys(o).forEach(x => delete o[x]); Object.assign(o, v); } } catch { } };
+const setCall = (k, v) => { fresh("tt-calls", my); if (my[k] === v) delete my[k]; else my[k] = v; save("tt-calls", my); };
 const called = () => PL.flatMap(p => p.to.filter(t => my[keyOf(p, t)]).map(t => [p, t]));      // any of his clubs, not just today's likeliest
 const callBtns = (p, t = main(p)) => {
   const k = esc(keyOf(p, t)), v = my[keyOf(p, t)];
@@ -381,7 +375,7 @@ $("#dlg").addEventListener("click", e => { if (e.target.id == "dlg" || e.target.
 $("#dlg form").addEventListener("submit", e => { if (document.activeElement == $("#q")) { e.preventDefault(); $("#res a")?.click(); } });
 
 /* ---------- buttons and menus ---------- */
-const setClub = n => { if (n) me.club = n; else delete me.club; hi = leadFor(); save("tt-me", me); redraw(); };
+const setClub = n => { fresh("tt-me", me); if (n) me.club = n; else delete me.club; hi = leadFor(); save("tt-me", me); redraw(); };
 document.addEventListener("change", e => {
   const { id, value } = e.target;
   if (id == "myc") { if (value) setClub(value); return; }
@@ -393,14 +387,14 @@ document.addEventListener("click", e => {
   const d = b.dataset, focus = s => $(s)?.focus({ preventScroll: true });
   if (d.my) {
     const box = ["#play", "#hero", ".st"].find(s => b.closest(s)) || "#m";
-    setCall(d.my, d.v); if (box == "#play") pi = 0;
+    setCall(d.my, d.v);
     redraw(); focus(box == "#play" ? "#play button, #play a.btn" : `${box} [data-my="${CSS.escape(d.my)}"][data-v="${d.v}"]`);
   }
   else if (d.skip != null) { pi++; $("#play").innerHTML = play(); focus("[data-skip]"); }
   else if (d.hero) { const x = $(".rail").scrollLeft; hi = +d.hero; $("#hero").innerHTML = heroIn(); $(".rail").scrollLeft = x; focus(`[data-hero="${hi}"]`); }
   else if (d.club != null) { setClub(d.club); focus("[data-club]"); }
   else if (d.q) { Q.a[Q.i] = d.q == "1"; $("#quiz").innerHTML = quiz(); focus("[data-qn]"); }
-  else if (d.qn != null) { Q.i++; if (Q.i >= Q.L.length) { me.best = Math.max(me.best ?? 0, score()); save("tt-me", me); } $("#quiz").innerHTML = quiz(); focus("#quiz button"); }
+  else if (d.qn != null) { Q.i++; if (Q.i >= Q.L.length) { fresh("tt-me", me); me.best = Math.max(me.best ?? 0, score()); save("tt-me", me); } $("#quiz").innerHTML = quiz(); focus("#quiz button"); }
   else if (d.again != null) { Q = null; $("#quiz").innerHTML = quiz(); focus("#quiz button"); }
   else if (d.copy != null) navigator.clipboard.writeText(`I got ${score()} out of ${Q.L.length} on the Transfer Truth quiz: which rumours really happened?`).then(() => b.textContent = "Copied", () => b.textContent = "Couldn’t copy");
   else if (d.show) { F.show = d.show; redraw(); focus(`[data-show="${d.show}"]`); }

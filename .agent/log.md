@@ -153,4 +153,7 @@ One entry per task: date, commit, what changed, how it was verified.
 - **Verified:** `pytest -q`, and `checks/site.py` in the prototypes folder: every page in Chrome with the
   real headers at 8 screen sizes, with ledger, published, hostile and empty data. Each escape and guard
   was removed in turn; the ones left uncaught hold no outside text.
+- **/code-review, twice:** 9 then 6 important findings, all fixed, each with a check that fails without
+  the fix. Main ones: no warning when updates stop; doubted rumours shown as normal; saved calls and
+  clubs lost; Back losing your place; a new contract shown as a move; the name tile covering the headline.
 - **Not proven:** Cloudflare's own handling of `_headers` and `feed.html`, and the run on GitHub.

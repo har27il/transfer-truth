@@ -10,7 +10,9 @@ page, not here. An empty store writes nothing, so the last good file stays.
 Shape (short keys keep the file small):
   updated    ISO time of the last healthy ingest, or null
   windows    [[label, opens, closes]] in UTC, so the page's wording follows the market
-  players    {id, n, from, to: [[club|null, chance]], review, reports: [[date, source, headline, stage, url, outlet, club|null]]}
+  aka        {other spelling: the one shown}, so a saved club or an old link still works
+  players    {id, n, from, to: [[club|null, chance]], loose, review, reports: [[date, source, headline, stage, url, outlet, club|null]]}
+             loose: the club that reports naming none were counted for, null if "no club named", false if nobody
   done       {n, f, t, d}        d is "" unless we know the real signing date
   reporters  {n, hit, miss, ann, calls: [[date, player, from, to, stage, 1|0]]}
   news       {o, t, u, d, s, k}  k marks a story that became a rumour
@@ -65,12 +67,13 @@ class Clubs:
     spelling seen wins; add every name before asking for one."""
 
     def __init__(self):
-        self.names = []
+        self.names, self.seen = [], set()
 
     def add(self, name):
         name = display_club(name)
         if not name:
             return
+        self.seen.add(name)
         for i, known in enumerate(self.names):
             if one_club(known, name):
                 if len(name) > len(known):
@@ -83,8 +86,12 @@ class Clubs:
         return next((k for k in self.names if one_club(k, name)), name)
 
 
+def aka(clubs):
+    return {name: clubs(name) for name in sorted(clubs.seen) if clubs(name) != name}
+
+
 def destinations(claims, clubs, reliability, pop_weight, today):
-    """[[club, chance]], likeliest first. Each club is measured on its own reports, so a
+    """([[club, chance]], loose), likeliest first; `loose` is described at the top. Each club is measured on its own reports, so a
     denial about one club does not drag down another. What crosses over:
       - a denial naming no club, or the club he is at ("Boro insist he is not for sale"),
         counts against every club. Good news about staying (a new contract) is dropped;
@@ -98,7 +105,7 @@ def destinations(claims, clubs, reliability, pop_weight, today):
     against, unnamed, by_club = [], [], defaultdict(list)
     for c in claims:
         to = c.get("to_club")
-        if to and not same_club(to, home):
+        if to and not one_club(to, home):
             by_club[clubs(to)].append(c)
         elif denied(c):
             against.append(c)
@@ -114,16 +121,19 @@ def destinations(claims, clubs, reliability, pop_weight, today):
             del by_club[club]
     still_open = [club for club, own in by_club.items()
                   if not any(denied(c) and day(c) == max(map(day, own)) for c in own)]
+    loose = False
     if len(still_open) == 1:
-        by_club[still_open[0]] += unnamed
+        loose = still_open[0]
+        by_club[loose] += unnamed
     elif not still_open and (unnamed or not by_club):
+        loose = None
         by_club[None] = unnamed
     out = []
     for club, own in by_club.items():
         m = meter.deal_probability(own + against, reliability, pop_weight, today)
         if m:
             out.append((m["percent"], max(map(day, own + against)), club))
-    return [[club, pct] for pct, _, club in sorted(out, key=lambda x: (x[0], x[1]), reverse=True)]
+    return [[club, pct] for pct, _, club in sorted(out, key=lambda x: (x[0], x[1]), reverse=True)], loose
 
 
 def players(rows, conn, clubs, reliability, pop_weight, today):
@@ -137,7 +147,7 @@ def players(rows, conn, clubs, reliability, pop_weight, today):
         same["review"] = same["review"] or bool(m.get("review"))
     out = []
     for pid, m in merged.items():
-        to = destinations(m["claims"], clubs, reliability, pop_weight, today)
+        to, loose = destinations(m["claims"], clubs, reliability, pop_weight, today)
         if not to:
             continue
         reports = []
@@ -149,7 +159,7 @@ def players(rows, conn, clubs, reliability, pop_weight, today):
                             clubs(c.get("to_club")) or None])
         out.append({"id": pid, "n": m["player"],
                     "from": clubs(cluster.provisional(m["claims"], "from_club")),
-                    "to": to, "review": m["review"], "reports": reports})
+                    "to": to, "loose": loose, "review": m["review"], "reports": reports})
     out.sort(key=lambda p: p["reports"][0][0], reverse=True)
     return out
 
@@ -326,6 +336,7 @@ def build(conn, today, deals, claims):
             clubs.add(c.get("to_club"))
     return {"updated": store.get_meta(conn, store.LAST_INGEST_KEY),
             "windows": [[label, windows._iso(opens), windows._iso(closes)] for _, label, opens, closes in windows.WINDOWS],
+            "aka": aka(clubs),
             "players": players(rows, conn, clubs, reliability, pop_weight, today),
             "done": finished(deals, clubs, today),
             "reporters": reporters(deals, claims, clubs),

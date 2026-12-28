@@ -145,11 +145,13 @@ def player(pid, to, *reports, **more):
 
 
 @needs_node
-def test_a_report_naming_no_club_counts_for_the_only_club_still_open():
+def test_a_report_naming_no_club_counts_where_the_builder_counted_it():
     data = sample()
-    data["players"] = [player("one-open", [["Arsenal", 58], ["Chelsea", 2]], ("agreement", None), ("denied", "Chelsea"), ("interest", "Arsenal")),
-                       player("two-open", [["Arsenal", 15], ["Chelsea", 15]], ("agreement", None), ("interest", "Chelsea"), ("interest", "Arsenal"))]
+    data["players"] = [player("one-open", [["Arsenal", 80], ["Chelsea", 7]], ("agreement", None), ("denied", "Chelsea"), ("interest", "Arsenal"), loose="Arsenal"),
+                       player("two-open", [["Arsenal", 15], ["Chelsea", 15]], ("agreement", None), ("interest", "Chelsea"), ("interest", "Arsenal"), loose=False),
+                       player("none-named", [[None, 35]], ("talks", None), loose=None)]
     pages = draw(data)
+    assert "“Talking” is the furthest" in pages["player/none-named"]
     assert "“Agreed” is the furthest" in pages["player/one-open"]
     assert "“Interested” is the furthest" in pages["player/two-open"]
 
@@ -177,12 +179,13 @@ def test_a_club_page_lists_only_reports_about_that_club():
 def test_saved_calls_and_club_survive_a_new_favourite_and_a_new_spelling():
     data = sample()
     data["players"] = [player("antonio-nusa", [["Chelsea", 35], ["AS Monaco", 15]], ("talks", "Chelsea"), ("interest", "AS Monaco"))]
+    data["aka"] = {"Monaco": "AS Monaco"}
     saved = {"tt-me": json.dumps({"club": "Monaco"}), "tt-calls": json.dumps({"antonio-nusa|Monaco": "y"})}
     pages = draw(data, ["calls", "club/Monaco"], saved)
     assert "AS Monaco, your club" in pages["calls"] and "1 call on live rumours" in pages["calls"]
     assert "Leeds to AS Monaco" in pages["calls"] and "<h1>AS Monaco</h1>" in pages["club/Monaco"]
-    data["players"].append(player("nico-paz", [["Manchester City", 15]], ("interest", "Manchester City")))
-    assert "Manchester United, your club" in draw(data, ["calls"], {"tt-me": json.dumps({"club": "Manchester United"})})["calls"]
+    data["players"].append(player("nico-paz", [["Dundee", 15]], ("interest", "Dundee")))
+    assert "Dundee United, your club" in draw(data, ["calls"], {"tt-me": json.dumps({"club": "Dundee United"})})["calls"]
 
 
 @needs_node

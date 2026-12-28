@@ -158,6 +158,34 @@ def test_each_report_says_which_club_it_is_about(world):
     assert [r[6] for r in ann["reports"]] == ["Tottenham Hotspur", None]
 
 
+def test_a_new_contract_under_another_spelling_of_his_club_is_not_a_move(world):
+    world.claim("Stay Example", "Monaco", "Arsenal", "talks", 5)
+    world.claim("Stay Example", "Monaco", "AS Monaco", "agreement", 1)
+    [p] = world.build()["players"]
+    assert p["from"] == "AS Monaco" and p["to"] == [["Arsenal", 35]]
+
+
+def test_the_page_is_told_where_reports_naming_no_club_were_counted(world):
+    world.claim("One Open", "Leeds", "Chelsea", "interest", 18)
+    world.claim("One Open", "Leeds", "Chelsea", "denied", 6)          # shut, yet its number is above 2%
+    world.claim("One Open", "Leeds", "Arsenal", "interest", 8)
+    world.claim("One Open", "Leeds", None, "agreement", 1)
+    world.claim("Two Open", "Leeds", "Chelsea", "interest", 5)
+    world.claim("Two Open", "Leeds", "Arsenal", "interest", 5)
+    world.claim("Two Open", "Leeds", None, "agreement", 1)
+    world.claim("None Named", "Leeds", None, "talks", 1)
+    ps = {p["n"]: p for p in world.build()["players"]}
+    assert dict(ps["One Open"]["to"])["Chelsea"] > 2
+    assert [ps[n]["loose"] for n in ("One Open", "Two Open", "None Named")] == ["Arsenal", False, None]
+
+
+def test_other_spellings_lead_to_the_one_shown_and_never_to_a_different_club(world):
+    world.claim("Ann Example", "Monaco", "Dundee", "talks")
+    world.deals = [_deal("1", "One", "AS Monaco", "Dundee United")]
+    names = world.build()["aka"]
+    assert names["Monaco"] == "AS Monaco" and "Dundee United" not in names and "Dundee" not in names
+
+
 def test_the_page_is_told_when_each_window_opens_and_shuts(world):
     world.claim("Live Example", "Leipzig", "Arsenal", "talks")
     assert ["Winter", "2027-01-01T00:00:00Z", "2027-02-01T23:00:00Z"] in world.build()["windows"]
