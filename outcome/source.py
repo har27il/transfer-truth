@@ -229,12 +229,21 @@ _SYS = ("You verify football (soccer) transfers from an encyclopedia extract. "
         "Report only what the text states; never guess. Output strict JSON only.")
 
 
+def _window_dates(window):
+    from outcome.detect import WINDOW_BOUNDS, accepted_span
+    if window not in WINDOW_BOUNDS:
+        return ""
+    opens, closes = WINDOW_BOUNDS[window]
+    lo, hi = accepted_span(window)
+    return f" (open {opens} to {closes}; count only moves dated {lo} to {hi})"
+
+
 def _build_prompt(text, player, window):
     return (
         f"Player: {player}\n"
-        f"Transfer window: {window} (treat 'summer 2025' as ~1 June to 2 September 2025).\n\n"
+        f"Transfer window: {window}{_window_dates(window)}.\n\n"
         "Using ONLY the text below, determine what this player ACTUALLY did in THIS "
-        "window. Ignore moves in any other window (e.g. January 2026).\n\n"
+        "window. Ignore moves in any other window.\n\n"
         "Return JSON with exactly these keys:\n"
         '  "status": "moved" | "stayed" | "unclear"\n'
         '  "joined_club": "<full club name if status=moved, else null>"\n'
@@ -321,12 +330,13 @@ def resolve(player, window, from_club=None, fetch=None, extract=extract_resoluti
     text = fetch(player) if fetch is not None else fetch_player_text(player, prefer_club=from_club)
     if not text:
         return {"status": "unclear", "joined_club": None,
-                "evidence": "no Wikipedia text found", "window_closed": closed}
+                "evidence": "no Wikipedia text found", "window_closed": closed,
+                "asked_model": False}
     if from_club and not club_token_in_text(from_club, text):
         return {"status": "unclear", "joined_club": None,
                 "evidence": f"page sanity check failed: '{from_club}' not found on the "
                             f"fetched page for {player} (possible wrong/ambiguous page)",
-                "window_closed": closed}
+                "window_closed": closed, "asked_model": False}
     res = extract(text, player, window)
     res.setdefault("window_closed", closed)
     return res

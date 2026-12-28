@@ -16,7 +16,7 @@ import csv
 import html
 import json
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -485,6 +485,13 @@ def live_windows(today=None):
     return {w for w in (active_window(today), window_for(today)) if w}
 
 
+def settled_windows(today=None):
+    """live_windows, plus those of the oldest claim still on display: on 2 January a
+    December claim is still shown, so a deal settled in the summer window must stay out."""
+    today = today or date.today()
+    return live_windows(today) | live_windows(today - timedelta(days=DISPLAY_MAX_AGE_DAYS))
+
+
 def live_claim_filter(conn, today=None, texts=None):
     """Claim predicate for meter.meters: False for a claim whose source post is a
     retrospective story (ingest.retro). Applied at READ time because such a claim may
@@ -562,7 +569,7 @@ def main():
     rail_window = active_window(today) or ACTIVE_WINDOW
     resolved_keys, done_rows = (set(), []) if is_demo else load_resolved(DEALS, window=rail_window, alias=alias)
     if not is_demo:   # a deal settled in the OTHER live window leaves the feed too
-        for w in live_windows(today) - {rail_window}:
+        for w in settled_windows(today) - {rail_window}:
             resolved_keys |= load_resolved(DEALS, window=w, alias=alias)[0]
     if resolved_keys:
         rows = [m for m in rows if m.get("deal_key") not in resolved_keys]

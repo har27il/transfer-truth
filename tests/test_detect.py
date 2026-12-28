@@ -352,3 +352,16 @@ def test_dotted_initials_and_short_names_are_the_same_club():
 def test_a_womens_side_is_not_its_mens_club():
     assert not same_club("Aston Villa W.F.C.", "Aston Villa")
     assert not same_club("Bristol City", "Coventry City")
+
+
+def test_a_january_rumour_is_never_settled_by_an_undated_or_summer_move():
+    """Independent review 2026-12-28: "joined Roma in July 2026" collapsed a January deal."""
+    row = {"player": "X", "from_club": "", "to_club": "Arsenal", "window": "2027-winter"}
+    for joined, when in (("Roma", None), ("Roma", "2026"), ("Arsenal", None),
+                         ("Arsenal", "2026-07-10"), ("Arsenal", "summer")):
+        got = classify(row, {"status": "moved", "joined_club": joined, "move_date": when,
+                             "evidence": f"He joined {joined} in July 2026"})
+        assert got[0] == "unknown", (joined, when, got)
+    for when in ("2027-01-14", "2027-01", "2027", "2026-11-03"):
+        assert classify(row, {"status": "moved", "joined_club": "Arsenal",
+                              "move_date": when, "evidence": "e"})[0] == "completed", when

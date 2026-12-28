@@ -324,3 +324,9 @@ def test_the_resolver_client_has_a_timeout(monkeypatch):
     except Stop:
         pass
     assert seen["timeout"] == 77.0
+
+
+def test_the_prompt_gives_the_windows_real_dates():
+    p = source._build_prompt("text", "A Player", "2027-winter")
+    assert "2027-01-01" in p and "2027-02-01" in p
+    assert "summer 2025" not in p and "January 2026" not in p

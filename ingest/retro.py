@@ -95,6 +95,11 @@ _LIVE = re.compile(
     r"|renewed\s+(?:pursuit|interest|approach|bid|talks)"
     r"|open\s+to\s+(?:an?\s+)?(?:\w+\s+)?(?:move|switch|exit|offers?)"
     r"|second\s+(?:bid|approach|attempt|offer)"
+    # headline present tense: "make £70m bid", "agree fee", "now Barcelona bid"
+    r"|(?:make|makes|submit|submits|table|tables|launch|launches|agree|agrees|prepare|prepares)"
+    r"\s+(?:\S+\s+){0,2}(?:bid|offer|fee|deal|move|approach|terms)"
+    r"|(?<!was )(?<!were )(?<!been )(?<!held )in\s+(?:advanced\s+)?talks"
+    r"|now\s+(?:\w+\s+){1,3}(?:bid|make|offer|target|eye)"
     r")\b", re.I)
 # "Arsenal want him" is live; "I didn't want to leave my country" (Mbappé, looking back) is not.
 _WANTS = re.compile(r"(?<!n't )(?<!not )\bwants?\b", re.I)

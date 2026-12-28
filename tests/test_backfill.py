@@ -15,7 +15,8 @@ def _conn():
 
 
 def _post(url, title):
-    return {"url": url, "source": "BBC Sport", "title": title, "summary": "", "published": ""}
+    return {"url": url, "source": "BBC Sport", "title": title, "summary": "",
+            "published": "Sat, 20 Jun 2026 09:00:00 GMT"}   # fixed: undated posts are filed by today's date
 
 
 GOOD = {"is_transfer_claim": True, "player": "Sandro Tonali", "from_club": "Newcastle United",

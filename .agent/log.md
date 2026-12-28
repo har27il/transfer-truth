@@ -61,8 +61,14 @@ One entry per task: date, commit, what changed, how it was verified.
   fail; the stale badge appears after 48h while a window is open (120h otherwise).
   Second review: a short-name ledger row follows its claims; a summer claim only
   journalist_claims.csv remembers keeps the summer deal; lookups run in random order.
-- **Verified:** `pytest -q` 350 passed, 4 skipped. Each new guard removed in turn: 19 of
-  19 caught. Bridge rehearsed twice on copies of the committed data: 59 claims refiled,
+  Independent review (fresh tab, c94a2b2): a winter deal is settled only by a move dated
+  inside the window; deals that never reached the model don't count towards its failure
+  rate; the prompt states the window's real dates; present-tense bids beat an old near
+  miss; summer-settled deals stay off the feed in January; backfill tests use a fixed date.
+  Closed without a fix: finding 5 (2 players held "under review", display only), because
+  test_verified_current_club_comes_only_from_trusted_completed_moves requires it.
+- **Verified:** `pytest -q` 355 passed, 4 skipped. Each new guard removed in turn: 26 of
+  26 caught. Bridge rehearsed twice on copies of the committed data: 59 claims refiled,
   second run 0, all verified=YES rows unchanged. Qwen eval run 52289378910: 89% / 98%.
 - **Not proven:** that eval used main's prompt and 2048 tokens; this branch changes both,
   so golden-eval must pass again after the push. The real ingest.db exists only in the

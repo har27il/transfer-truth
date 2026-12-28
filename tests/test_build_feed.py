@@ -200,3 +200,11 @@ def test_deals_settled_in_either_live_window_leave_the_feed():
     shows the last one; a winter deal settled in November must still leave the live feed."""
     assert build_feed.live_windows(_date(2026, 11, 25)) == {"2026-summer", "2027-winter"}
     assert build_feed.live_windows(_date(2026, 7, 1)) == {"2026-summer"}
+
+
+def test_a_deal_settled_in_the_old_window_stays_off_the_feed_while_its_claims_show():
+    """Deal 498: hidden on 30 December, back on the live feed on 2 January."""
+    from datetime import date as _d
+    assert "2026-summer" in build_feed.settled_windows(_d(2027, 1, 2))
+    assert "2027-winter" in build_feed.settled_windows(_d(2027, 1, 2))
+    assert "2026-summer" not in build_feed.settled_windows(_d(2027, 3, 1))

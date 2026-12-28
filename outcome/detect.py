@@ -281,6 +281,12 @@ def outside_window(move_date, window):
     return span[1] < accepted[0] or span[0] > accepted[1]
 
 
+def _starts_inside(move_date, window):
+    """True only when the move is dated and cannot predate the window's accepted span."""
+    accepted, span = accepted_span(window), _date_span(move_date)
+    return bool(accepted and span and span[0] >= accepted[0])
+
+
 def evidence_year(evidence, window):
     """The latest year an evidence quote names, IGNORING years after the window: those are
     contract ends ("a deal until 2032"), not the move. "signed in 2019; joined Valencia on
@@ -318,6 +324,11 @@ def classify(deal, resolution):
             # 418: a Sept-2025 loan "settling" a 2026 rumour). It says nothing about this
             # rumour, so refuse to decide rather than grade a journalist on it.
             return UNKNOWN, f"evidence describes a move dated {md}, outside the {window} window"
+        if (window or "").strip().endswith("-winter") and not _starts_inside(md, window):
+            # A winter span opens days after the summer deadline, so an undated move, or
+            # one dated only "2026", is usually the player's SUMMER transfer. It cannot
+            # settle a January rumour either way.
+            return UNKNOWN, f"move to {joined} is not dated inside the {window} window"
         if not md and not same_club(joined, to_club):
             # No move_date: on the COLLAPSE path only, date it by the evidence's own
             # years. That path is where the stale verdicts were (3 of 4 re-checked on

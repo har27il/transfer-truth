@@ -154,7 +154,7 @@ def resolve_unknowns(rows, resolver=_default_resolver, concurrency=None, budget=
 
         def resolver(row):
             return call(row) if time.monotonic() < deadline else _SKIPPED
-    skipped = failures = 0
+    skipped = failures = no_page = 0
     n = RESOLVE_CONCURRENCY if concurrency is None else concurrency
     workers = max(1, min(n, len(pending)))
     total = len(pending)
@@ -176,6 +176,7 @@ def resolve_unknowns(rows, resolver=_default_resolver, concurrency=None, budget=
                     skipped += 1
                     continue
                 failures += res.get("evidence") == source.UNPARSED
+                no_page += not res.get("asked_model", True)
                 _record(r, res, changes, i, total)
     else:
         for i, r in enumerate(pending, 1):
@@ -190,12 +191,16 @@ def resolve_unknowns(rows, resolver=_default_resolver, concurrency=None, budget=
                 skipped += 1
                 continue
             failures += res.get("evidence") == source.UNPARSED
+            no_page += not res.get("asked_model", True)
             _record(r, res, changes, i, total)
     if skipped:
         print(f"::notice::time budget reached; {skipped} of {total} deal(s) left for the "
               "next run.", flush=True)
+    if no_page:
+        print(f"  {no_page} of {total} deal(s) had no usable Wikipedia page.", flush=True)
     if stats is not None:
-        stats.update(attempts=total - skipped, failures=failures)
+        # Only lookups that reached the model can say whether the model is broken.
+        stats.update(attempts=total - skipped - no_page, failures=failures)
     return changes
 
 

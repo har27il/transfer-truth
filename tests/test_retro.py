@@ -765,3 +765,14 @@ def test_rail_lists_only_hand_verified_historical_deals(tmp_path):
     ])
     _keys, done = build_feed.load_resolved(p)
     assert [r["deal_id"] for r in done] == ["458"]
+
+
+def test_a_live_bid_beside_an_old_near_miss_is_still_live(retro):
+    for t in ("Chelsea make £70m bid for striker they nearly signed in 2023",
+              "Liverpool agree fee for midfielder they were close to signing in 2023",
+              "Man Utd in talks to sign defender they came close to signing two years ago",
+              "Rashford was close to joining PSG years ago, now Barcelona bid £60m"):
+        assert not retro.is_retrospective(t, date(2027, 1, 10)), t
+    for t in ("I was in talks to join Liverpool and was close to signing in 2016",
+              "He was close to joining Arsenal in 2016 before they agreed a fee with Spurs"):
+        assert retro.is_retrospective(t, date(2027, 1, 10)), t

@@ -285,3 +285,17 @@ def test_a_run_where_most_lookups_fail_is_reported_as_broken(tmp_path):
     assert ap.mostly_failed(stats)
     assert not ap.mostly_failed({"attempts": 6, "failures": 2})
     assert not ap.mostly_failed({"attempts": 2, "failures": 2})   # too few to judge
+
+
+def test_deals_that_never_reached_the_model_do_not_hide_a_broken_one():
+    from outcome import apply as ap
+
+    def resolver(row):
+        if int(row["deal_id"]) < 12:
+            return ap.source.resolve(row["player"], row["window"], fetch=lambda p: "")
+        raise RuntimeError("404")
+
+    stats = {}
+    ap.resolve_unknowns([_unknown(i) for i in range(20)], resolver, stats=stats)
+    assert stats == {"attempts": 8, "failures": 8}
+    assert ap.mostly_failed(stats)
