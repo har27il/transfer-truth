@@ -75,3 +75,9 @@ One entry per task: date, commit, what changed, how it was verified.
   Actions cache, so the first live run is the first real refile.
 - **Also since the last entry:** #5 (actions checkout v7, setup-python v7, cache v6), #6
   and #7 (Python floors) were merged.
+- **Re-check of the review fixes (same fresh tab, c94a2b2..5cf3c36, read only):** no
+  important finding. Two small gaps left open on purpose: a live headline that also
+  describes an old near miss ("Chelsea bid for striker they nearly signed in 2023") is
+  still dropped, but logged and recoverable by backfill; a full Wikipedia outage leaves
+  deals unknown and exits 0. golden-eval does not cover the resolver prompt, so read the
+  first live run's resolve log.
