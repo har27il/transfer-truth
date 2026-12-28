@@ -9,7 +9,7 @@
       "raw_accuracy": 84.8,
       "shrunk": 84.3,
       "earliness_bonus": 3.0,
-      "score": 87.3
+      "score": 84.3
     },
     {
       "source": "The Guardian",
@@ -17,7 +17,7 @@
       "raw_accuracy": 84.6,
       "shrunk": 83.9,
       "earliness_bonus": 3.0,
-      "score": 86.9
+      "score": 83.9
     },
     {
       "source": "BBC Sport",
@@ -25,7 +25,7 @@
       "raw_accuracy": 83.8,
       "shrunk": 83.6,
       "earliness_bonus": 3.0,
-      "score": 86.6
+      "score": 83.6
     },
     {
       "source": "David Ornstein",
@@ -33,7 +33,7 @@
       "raw_accuracy": 86.7,
       "shrunk": 83.4,
       "earliness_bonus": 3.0,
-      "score": 86.4
+      "score": 83.4
     },
     {
       "source": "Football Espana",
@@ -100,22 +100,6 @@
       "score": 83.2
     },
     {
-      "source": "Fabrizio Romano",
-      "n_claims": 9,
-      "raw_accuracy": 74.6,
-      "shrunk": 80.1,
-      "earliness_bonus": 3.0,
-      "score": 83.1
-    },
-    {
-      "source": "Sky Sports News",
-      "n_claims": 3,
-      "raw_accuracy": 50.5,
-      "shrunk": 78.3,
-      "earliness_bonus": 2.56,
-      "score": 80.9
-    },
-    {
       "source": "Florian Plettenberg",
       "n_claims": 3,
       "raw_accuracy": 65.9,
@@ -130,6 +114,14 @@
       "shrunk": 80.3,
       "earliness_bonus": 0.0,
       "score": 80.3
+    },
+    {
+      "source": "Fabrizio Romano",
+      "n_claims": 9,
+      "raw_accuracy": 74.6,
+      "shrunk": 80.1,
+      "earliness_bonus": 3.0,
+      "score": 80.1
     },
     {
       "source": "Michael Bridge",
@@ -170,6 +162,14 @@
       "shrunk": 78.8,
       "earliness_bonus": 0.0,
       "score": 78.8
+    },
+    {
+      "source": "Sky Sports News",
+      "n_claims": 3,
+      "raw_accuracy": 50.5,
+      "shrunk": 78.3,
+      "earliness_bonus": 2.56,
+      "score": 78.3
     }
   ]
 }
