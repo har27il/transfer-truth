@@ -9,7 +9,8 @@ page, not here. An empty store writes nothing, so the last good file stays.
 
 Shape (short keys keep the file small):
   updated    ISO time of the last healthy ingest, or null
-  players    {id, n, from, to: [[club|null, chance]], review, reports: [[date, source, headline, stage, url, outlet]]}
+  windows    [[label, opens, closes]] in UTC, so the page's wording follows the market
+  players    {id, n, from, to: [[club|null, chance]], review, reports: [[date, source, headline, stage, url, outlet, club|null]]}
   done       {n, f, t, d}        d is "" unless we know the real signing date
   reporters  {n, hit, miss, ann, calls: [[date, player, from, to, stage, 1|0]]}
   news       {o, t, u, d, s, k}  k marks a story that became a rumour
@@ -29,6 +30,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "site"))
 
 import build_feed
+import windows
 from ground_truth import trusted
 from ingest import cluster, meter, store
 from ingest.exclude import is_known_non_player, is_non_player
@@ -52,6 +54,12 @@ def web_url(url):
     return url if re.match(r"https?://", url or "", re.I) else ""
 
 
+def one_club(a, b):
+    """same_club, plus spellings that only matter for showing one name per club."""
+    plain = lambda n: re.sub(r"^AS (?=\w)", "", (n or "").replace(" and ", " & "))
+    return same_club(plain(a), plain(b))
+
+
 class Clubs:
     """One spelling per club, so "Newcastle" and "Newcastle United" share a page. The longest
     spelling seen wins; add every name before asking for one."""
@@ -64,7 +72,7 @@ class Clubs:
         if not name:
             return
         for i, known in enumerate(self.names):
-            if same_club(known, name):
+            if one_club(known, name):
                 if len(name) > len(known):
                     self.names[i] = name
                 return
@@ -72,7 +80,7 @@ class Clubs:
 
     def __call__(self, name):
         name = display_club(name)
-        return next((k for k in self.names if same_club(k, name)), name)
+        return next((k for k in self.names if one_club(k, name)), name)
 
 
 def destinations(claims, clubs, reliability, pop_weight, today):
@@ -98,7 +106,7 @@ def destinations(claims, clubs, reliability, pop_weight, today):
             unnamed.append(c)
     agreed = [(club, c) for club, own in by_club.items() for c in own
               if c.get("stage") in meter.AGREED_STAGES
-              and not any(denied(d) and day(d) >= day(c) for d in own)]
+              and not any(denied(d) and day(d) >= day(c) for d in own + against)]
     for club, own in list(by_club.items()):
         own[:] = [c for c in own if not any(other != club and day(c) and day(a) > day(c) and p(a) >= p(c)
                                             for other, a in agreed)]
@@ -137,7 +145,8 @@ def players(rows, conn, clubs, reliability, pop_weight, today):
             post = posts.get(c["post_url"])
             reports.append([c.get("claim_date") or "", c.get("source_name") or "",
                             post["title"] if post else "", c.get("stage") or "",
-                            web_url(c["post_url"]), post["source"] if post else ""])
+                            web_url(c["post_url"]), post["source"] if post else "",
+                            clubs(c.get("to_club")) or None])
         out.append({"id": pid, "n": m["player"],
                     "from": clubs(cluster.provisional(m["claims"], "from_club")),
                     "to": to, "review": m["review"], "reports": reports})
@@ -146,7 +155,7 @@ def players(rows, conn, clubs, reliability, pop_weight, today):
 
 
 _FULL_DATE = re.compile(r"(?<!until )\b(\d{1,2})(?:st|nd|rd|th)? (January|February|March|April|May|June|July|August|"
-                        r"September|October|November|December) (20\d\d)\b")
+                        r"September|October|November|December) (20\d\d)\b", re.I)
 
 
 def _possible(day, row):
@@ -224,10 +233,14 @@ def club_named(club, text, clubs):
     of its name no other club here has ("Villa" for Aston Villa, but not "Manchester")?"""
     text = f" {cluster.normalize_name(text)} "
     full = cluster.normalize_name(club)
-    others = {w for k in clubs.names if not same_club(k, club) for w in cluster.normalize_name(k).split()}
+    rivals = [cluster.normalize_name(k) for k in clubs.names if not one_club(k, club)]
+    others = {w for k in rivals for w in k.split()}
     words = {w for w in full.split() if len(w) > 3 and w not in _SHARED and w not in others}
-    nicknames = {k for k in _ALIASES if same_club(k, club)}
-    return any(f" {w} " in text for w in words | nicknames | {full})
+    if any(f" {w} " in text for w in words | {full}):
+        return True
+    for k in rivals:                    # "Atletico Madrid" is not a mention of "Madrid"
+        text = text.replace(f" {k} ", " | ")
+    return any(f" {k} " in text for k in _ALIASES if same_club(k, club))
 
 
 def reporters(deals, claims, clubs):
@@ -312,6 +325,7 @@ def build(conn, today, deals, claims):
             clubs.add(c.get("from_club"))
             clubs.add(c.get("to_club"))
     return {"updated": store.get_meta(conn, store.LAST_INGEST_KEY),
+            "windows": [[label, windows._iso(opens), windows._iso(closes)] for _, label, opens, closes in windows.WINDOWS],
             "players": players(rows, conn, clubs, reliability, pop_weight, today),
             "done": finished(deals, clubs, today),
             "reporters": reporters(deals, claims, clubs),

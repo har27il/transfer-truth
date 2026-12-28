@@ -141,3 +141,16 @@ One entry per task: date, commit, what changed, how it was verified.
   only if its headline names the club. `scoring/score.py` has the same weakness (not changed).
 - **Re-check of that fix (same tab, 2030501):** all 9 fixed, nothing important new. Left as rare:
   short nicknames ("Madrid", "Inter") can match a second club, and the list of women's names has gaps.
+
+## 2026-12-28: the new design's pages (branch feat/design-a-pages)
+
+- **Changed:** `web/` now holds design A as hand-written pages that draw `web/data.js`: 43 credited
+  photos, live stories made from the reports, two hand-written stories for finished deals, no bookmaker
+  odds. The daily update no longer copies the old pages into `web/`; `docs/` (GitHub Pages) is untouched.
+  Old `feed.html` links lead to the rumours. Scripts may only come from our own files. DESIGN.md rewritten.
+- **Data file:** the three CodeRabbit fixes from PR #11, one spelling for Brighton and Monaco, and two
+  new fields: the club each report is about, and the window dates.
+- **Verified:** `pytest -q`, and `checks/site.py` in the prototypes folder: every page in Chrome with the
+  real headers at 8 screen sizes, with ledger, published, hostile and empty data. Each escape and guard
+  was removed in turn; the ones left uncaught hold no outside text.
+- **Not proven:** Cloudflare's own handling of `_headers` and `feed.html`, and the run on GitHub.

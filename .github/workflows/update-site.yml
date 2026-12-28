@@ -198,10 +198,10 @@ jobs:
           python scoring/score.py ground-truth/journalist_claims.csv
           python site/build_leaderboard.py
           python site/build_feed.py
-          # web/ is what Cloudflare serves; docs/ stays the GitHub Pages copy until the move is done.
-          cp docs/index.html docs/feed.html web/
-          # Data for the new design (web/data.js). Nothing shows it yet, so a fault here warns and never
-          # stops the live pages. A failed build leaves the last good file in place.
+          # docs/ is the old design on GitHub Pages, live until the move to Cloudflare is done.
+          # web/ is the new design, which Cloudflare serves. Its pages are hand-written; only web/data.js
+          # is rebuilt. A fault here warns and never stops docs/. The last good file stays, and the page
+          # shows the date it was updated.
           python site/build_data.py || echo "::warning::web/data.js was not rebuilt; the last good file stays."
 
       # Defense in depth: fail loudly if anything resembling a NIM or LangSmith

@@ -34,7 +34,8 @@ python site/build_feed.py                               # -> docs/feed.html (liv
 
 The build commands overwrite the tracked pages in `docs/`. On a fresh clone the feed
 shows demo data, because the live claims database exists only in the GitHub Actions
-cache, so don't commit `docs/` or `web/` (the copy Cloudflare serves) from a local run.
+cache, so don't commit `docs/` or `web/data.js` from a local run. The other files in `web/` are the
+new design (served by Cloudflare) and are edited by hand.
 
 ## Automation
 

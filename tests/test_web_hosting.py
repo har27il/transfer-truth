@@ -31,28 +31,24 @@ def _jsonc(text):
 
 
 @pytest.mark.skipif(not shutil.which("git"), reason="git not available")
-def test_daily_update_copies_both_pages_to_web_and_stages_them(tmp_path):
-    copy, add = _line("cp docs/"), _line("git add ")
-    assert WORKFLOW.index("site/build_feed.py\n") < WORKFLOW.index(copy) < WORKFLOW.index("git grep -nI") < WORKFLOW.index(add)
+def test_daily_update_publishes_new_data_and_leaves_the_pages_alone(tmp_path):
+    """web/ pages are hand-written. Copying docs/ over them would bring back the old design."""
+    add = _line("git add ")
+    rebuild = WORKFLOW[WORKFLOW.index("- name: Rebuild site"):WORKFLOW.index("- name: Guard")]
+    touches_web = [l.strip() for l in rebuild.splitlines() if "web/" in l and not l.strip().startswith("#")]
+    assert len(touches_web) == 1 and touches_web[0].startswith("python site/build_data.py")
 
     for f in ("ground-truth/deals.csv", "ground-truth/journalist_claims.csv", "scoring/leaderboard.json",
-              "docs/index.html", "docs/feed.html", "web/index.html", "web/feed.html"):
+              "docs/index.html", "web/index.html", "web/data.js"):
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / f).write_text("old", encoding="utf-8")
     _git(tmp_path, "init", "-q")
     _git(tmp_path, "add", "-A")
     _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "old")
-
-    for page in ("index.html", "feed.html"):
-        (tmp_path / "docs" / page).write_text(f"new {page}", encoding="utf-8")
-    *sources, dest = copy.split()[1:]
-    for s in sources:
-        shutil.copy(tmp_path / s, tmp_path / dest)
+    for f in ("docs/index.html", "web/data.js"):
+        (tmp_path / f).write_text("new", encoding="utf-8")
     _git(tmp_path, *add.split()[1:])
-
-    assert (tmp_path / "web/index.html").read_text(encoding="utf-8") == "new index.html"
-    staged = set(_git(tmp_path, "diff", "--cached", "--name-only").split())
-    assert staged == {"docs/index.html", "docs/feed.html", "web/index.html", "web/feed.html"}
+    assert set(_git(tmp_path, "diff", "--cached", "--name-only").split()) == {"docs/index.html", "web/data.js"}
 
 
 def test_cloudflare_serves_only_web():
@@ -84,7 +80,7 @@ def test_headers_do_not_reach_other_sites_on_the_domain():
 
 @pytest.mark.skipif(not shutil.which("bash"), reason="bash not available")
 def test_a_broken_data_step_warns_but_never_stops_the_daily_update(tmp_path):
-    """web/data.js feeds pages nobody can see yet; it must not be able to freeze the live ones."""
+    """docs/ is still the live site; a fault in the new design's data must not freeze it."""
     line = _line("python site/build_data.py")
     assert WORKFLOW.index("site/build_feed.py\n") < WORKFLOW.index(line) < WORKFLOW.index(_line("git add "))
     broken = line.replace("python site/build_data.py", "false")
