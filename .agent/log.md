@@ -165,3 +165,18 @@ One entry per task: date, commit, what changed, how it was verified.
   commit: a player with a live rumour was filed as "Ruled out" when a different club was ruled out. Also
   "ruled out" now appears wherever such a number is shown, and old calls say what became of the player.
 - **Not proven:** Cloudflare's own handling of `_headers` and `feed.html`, and the run on GitHub.
+
+- **Merged:** PR #12, squashed as 617675e, 2026-12-29. Cloudflare built it; the site still has no address there.
+
+## 2026-12-29: small fixes before go-live (branch fix/go-live-follow-ups)
+
+- **Data file:** a report calling his club "Ligue 1 club AS Monaco" no longer reads as a move; a club linked
+  and ruled out on one day counts as still open everywhere; club spellings from the last file keep
+  working; finished moves carry the last day a report belongs to their window; the file is swapped in whole.
+- **Pages:** calls remember the day of the report they were made on, so an earlier window's move is not
+  given as the answer; every page warns when the browser will not save; ruled-out players lead only
+  when nobody else can; the quiz's best score keeps its real length; source links are 44px; a headline
+  full of spaces no longer slows the page.
+- **Not a bug:** Inter Miami counted for Inter Milan only in a made-up club list. The ledger names Inter Miami,
+  so the real data gets it right.
+- **Verified:** `pytest -q`; each fix undone in turn makes its test fail; `checks/site.py`, 12 browser runs.

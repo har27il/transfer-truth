@@ -36,7 +36,7 @@ const OLD = AGE > (!DATA.windows || DATA.windows.some(w => NOW >= Date.parse(w[1
 const OURS = OLD ? `Our number on ${day(DATA.updated)}` : "Our number today";
 // Straight quotes to curly, and off with the "Papers:" and "- Monday's gossip" labels: the byline says that.
 const tidy = t => {
-  t = String(t ?? "").replace(/^Papers: /, "").replace(/\s+-\s+(?:\w+(?:['’]s)?\s+)?gossip$/i, "");
+  t = String(t ?? "").replace(/\s+/g, " ").replace(/^Papers: /, "").replace(/ - (?:\w+(?:['’]s)? )?gossip$/i, "");
   const m = t.match(/^['‘](.*)['’]$/);
   return (m && !/['‘’]/.test(m[1]) ? m[1] : t).replace(/(^|[\s(])'/g, "$1‘").replace(/'/g, "’").replace(/ - /g, " – ");
 };
@@ -121,7 +121,8 @@ const HONEST = "Records look better than they are: we have checked far more fini
 
 /* ---------- what is yours: kept in this browser only ---------- */
 const load = k => { try { const v = JSON.parse(localStorage.getItem(k)); return v && typeof v == "object" ? v : {}; } catch { return {}; } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
+let unsaved = false;      // this browser refused to store something: say so on every page
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { unsaved = true; } };
 const me = load("tt-me"), my = load("tt-calls");
 if (me.club) me.club = clubNow(String(me.club));
 for (const k of Object.keys(my)) { const [id, c] = k.split("|"), to = c && `${id}|${clubNow(c)}`; if (to && to != k) { my[to] ??= my[k]; delete my[k]; } }
@@ -132,33 +133,35 @@ me.had = reportKeys; save("tt-me", me);
 const myClub = () => me.club ? CL[me.club] || blank(me.club) : null;
 const keyOf = (p, t = main(p)) => p.id + "|" + (t[0] || "");
 // Another tab may have saved something since this one opened: take that in before changing anything.
-const fresh = (k, o) => { try { const v = JSON.parse(localStorage.getItem(k)); if (v && typeof v == "object") { Object.keys(o).forEach(x => delete o[x]); Object.assign(o, v); } } catch { } };
-const setCall = (k, v) => { fresh("tt-calls", my); if (my[k] === v) delete my[k]; else my[k] = v; save("tt-calls", my); };
+const fresh = (k, o) => { if (unsaved) return; try { const v = JSON.parse(localStorage.getItem(k)); if (v && typeof v == "object") { Object.keys(o).forEach(x => delete o[x]); Object.assign(o, v); } } catch { } };
+// A call is "y" or "n" and the day of the newest report it was made on, which says which window it was about.
+const said = k => String(my[k] ?? "")[0], saidOn = k => String(my[k]).slice(1);
+const setCall = (k, v) => { fresh("tt-calls", my); if (said(k) === v) delete my[k]; else my[k] = v + (last(byId[k.split("|")[0]]) || TODAY); save("tt-calls", my); };
 const called = () => PL.flatMap(p => p.to.filter(t => my[keyOf(p, t)]).map(t => [p, t]));      // any of his clubs, not just today's likeliest
 // Calls on a move that is no longer listed, and what became of him.
 const ended = () => {
   const live = new Set(PL.flatMap(p => p.to.map(t => keyOf(p, t))));
   return Object.keys(my).filter(k => !live.has(k) && k.includes("|")).map(k => {
-    const [id, c] = k.split("|"), his = DN.filter(d => slug(d.n) == id), hit = c && his.find(d => d.t == c), p = byId[id], d = hit || his[0];
+    const [id, c] = k.split("|"), his = DN.filter(d => slug(d.n) == id && !(saidOn(k) > d.w)), hit = c && his.find(d => d.t == c), p = byId[id], d = hit || his[0];
     const now = hit ? "He signed" : p ? (main(p)[0] && !off(p) && !p.review ? `Now linked with ${main(p)[0]}` : "Still in the news") : d ? `Joined ${d.t}${d.d ? `, ${day(d.d)}` : ""}` : "No longer in the news";
-    return { n: p?.n || d?.n || PH[id]?.[0] || id.split("-").map(cap1).join(" "), c, said: my[k] == "y" ? "yes" : "no", now };
+    return { n: p?.n || d?.n || PH[id]?.[0] || id.split("-").map(cap1).join(" "), c, said: said(k) == "y" ? "yes" : "no", now };
   });
 };
 const callBtns = (p, t = main(p)) => {
-  const k = esc(keyOf(p, t)), v = my[keyOf(p, t)];
+  const k = esc(keyOf(p, t)), v = said(keyOf(p, t));
   return `<div class="call" role="group" aria-label="Your call on ${esc(p.n)}"><button data-my="${k}" data-v="y" aria-pressed="${v == "y"}">Yes</button><button data-my="${k}" data-v="n" aria-pressed="${v == "n"}">No</button></div>`;
 };
 const yours = p => {
-  const v = my[keyOf(p)], c = chance(main(p));
-  if (!v) return "Your call is saved on this device only.";
+  const v = said(keyOf(p)), c = chance(main(p));
+  if (!v) return unsaved ? "" : "Your call is saved on this device only.";
   return `${(c >= 50 && !off(p)) == (v == "y") ? "The reporters agree with you." : "The reporters disagree with you."}${v == "y" && c < 30 ? ` If it happens, you called a ${c}% shot.` : ""} <a href="#/calls">See your calls</a>`;
 };
 
 /* ---------- what is on screen ---------- */
 let hi = 0, F = { club: "", show: "all", sort: "new" }, pi = 0, nk = NW.some(n => n.k) ? 1 : 0, Q = null;
 const NAV = [["stories", "Stories"], ["rumours", "Rumours"], ["clubs", "Clubs"], ["trust", "Who to trust"], ["news", "News"], ["done", "Done deals"], ["quiz", "Quiz"], ["calls", "Your page"]];
-// Lead stories: the newest live rumours, those with a photo first. Ruled-out ones only fill gaps.
-const LEAD = newest.filter(p => !p.review).map((p, i) => [(pic(p) ? 0 : 2) + (off(p) ? 1 : 0), i, p]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 5).map(x => x[2]);
+// Lead stories: the newest live rumours, those with a photo first. Ruled-out ones only fill gaps, photo or not.
+const LEAD = newest.filter(p => !p.review).map((p, i) => [(off(p) ? 2 : 0) + (pic(p) ? 0 : 1), i, p]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 5).map(x => x[2]);
 const leadFor = () => Math.max(0, me.club ? LEAD.findIndex(p => p.from == me.club || p.to.some(t => t[0] == me.club)) : 0);
 const TOLD = dict(Object.entries(STORIES));
 const ALLST = [...LEAD.map(p => ({ href: H("player", p.id), q: ask(p), pic: photo(p), sub: `${chance(main(p))}% going by reporters${gone(p)}` })),
@@ -235,6 +238,13 @@ const deal = () => {
   return mix([...no, ...take(QALL.filter(q => q.ok), 10 - no.length)]);
 };
 const score = () => Q.a.filter((a, i) => a == Q.L[i].ok).length;
+const best = () => `${+me.best} out of ${+me.of || 10}`;      // a quiz is shorter when we have few checked calls
+const keepBest = () => {
+  fresh("tt-me", me);
+  const n = Q.L.length, s = score();
+  if (me.best == null || s / n >= me.best / (me.of || 10)) { me.best = s; me.of = n; }
+  save("tt-me", me);
+};
 const quiz = () => {
   if (!Q) Q = { L: deal(), i: 0, a: [] };
   const n = Q.L.length;
@@ -242,7 +252,7 @@ const quiz = () => {
   const dots = `<div class="dots" aria-hidden="true">${Q.L.map((q, i) => `<i class="${i < Q.a.length ? (Q.a[i] == q.ok ? "y" : "n") : i == Q.i ? "c" : ""}"></i>`).join("")}</div>`;
   if (Q.i >= n) {
     const right = score(), no = Q.L.filter(q => !q.ok).length;
-    return `${dots}<p class="score num">${right}/${n}</p><h2 style="margin-top:14px">${right >= n * .9 ? "You know a done deal when you see one." : right >= n * .6 ? "Good instincts." : "The rumours got you this time."}</h2><p class="lead">${me.best > right ? `Your best is ${+me.best} out of 10. ` : ""}Every question was a real report, and ${count(no)} of the ${n} never happened.</p><div class="ask" style="margin-top:24px"><button class="btn" data-again>Play again</button><button class="chip" style="min-height:48px" data-copy>Copy my score</button><a class="linkb" href="#/trust">See who gets it right</a></div>`;
+    return `${dots}<p class="score num">${right}/${n}</p><h2 style="margin-top:14px">${right >= n * .9 ? "You know a done deal when you see one." : right >= n * .6 ? "Good instincts." : "The rumours got you this time."}</h2><p class="lead">${me.best / (me.of || 10) > right / n ? `Your best is ${best()}. ` : ""}Every question was a real report, and ${count(no)} of the ${n} never happened.</p><div class="ask" style="margin-top:24px"><button class="btn" data-again>Play again</button><button class="chip" style="min-height:48px" data-copy>Copy my score</button><a class="linkb" href="#/trust">See who gets it right</a></div>`;
   }
   const q = Q.L[Q.i], a = Q.a[Q.i], alt = !q.ok && joined(q);
   return `${dots}<p class="g">${Q.i + 1} of ${n}. ${day(q.d, { year: "numeric" })}, ${esc(q.who)}</p><h2>${esc(q.who)} reported that ${QS[q.s]} for ${esc(q.n)} to go from ${esc(q.f)} to ${esc(q.t)}. Did he?</h2><div class="ans" aria-live="polite">${a == null
@@ -302,7 +312,7 @@ ${clubBox()}
 ${PL.length ? `<section class="s w"><div class="hdr"><h2>Newest rumours</h2><span class="g sm upd">${UPDATED}</span><a href="#/rumours">All ${PL.length}</a></div>${rhead}<ul>${newest.slice(0, 6).map(p => row(p)).join("")}</ul></section>` : ""}
 ${busiest()}
 <div class="play" id="play">${play()}</div>
-<section class="s w"><div class="hdr"><h2>Did it really happen?</h2><a href="#/quiz">Take the quiz</a></div><p class="lead">Real reports from past windows, and some of them never came true. See if you can tell which.</p><p style="margin-top:20px"><a class="btn" href="#/quiz">${me.best != null ? `Beat your ${+me.best} out of 10` : "Start"}</a></p></section>
+<section class="s w"><div class="hdr"><h2>Did it really happen?</h2><a href="#/quiz">Take the quiz</a></div><p class="lead">Real reports from past windows, and some of them never came true. See if you can tell which.</p><p style="margin-top:20px"><a class="btn" href="#/quiz">${me.best != null ? `Beat your ${best()}` : "Start"}</a></p></section>
 <section class="s w"><div class="hdr"><h2>Who to trust</h2><a href="#/trust">Every reporter</a></div><p class="lead">Each square is a move they reported before it was official. Red means it never happened. We have checked few failed moves so far, so treat these as early.</p><div class="tg">${RP.slice(0, 4).map(trow).join("")}</div></section>
 <div class="feat solo"><div class="w"><a class="one pics" href="${H("story", told[0])}" tabindex="-1" aria-hidden="true"><img src="p/${told[0]}.jpg" alt="" loading="lazy"></a><div class="txt"><h2>${told[1].q}</h2><p>${told[1].d}</p><a class="btn" href="${H("story", told[0])}">How it happened</a></div></div></div>
 ${CLUBS.length ? `<section class="s w"><div class="hdr"><h2>Pick a club</h2><a href="#/clubs">All ${CLUBS.length}</a></div><div class="clubs">${CLUBS.slice(0, 8).map(clubA).join("")}</div></section>` : ""}
@@ -345,7 +355,7 @@ ${also.length ? `<section class="s w"><div class="hdr"><h2>${esc(club ? `Also li
   quiz: () => page("Did it really happen?", `<div class="quiz" id="quiz">${quiz()}</div>`),
   calls() {
     const L = called(), E = ended();
-    return `<section class="w page" style="padding-bottom:36px"><h1>Your page</h1><p class="lead" style="margin-top:16px">Your club, your calls and your quiz score. They stay in this browser, so nobody else sees them.</p></section>${clubBox()}<section class="s w"><h2>Your calls</h2><p class="lead" style="margin:12px 0 24px">${L.length ? `${pl(L.length, "call")} on live rumours. ${WINLINE}` : E.length ? "None on today’s live rumours." : "Nothing yet. Say yes or no to any rumour and it lands here."}</p>${L.length ? `${rhead}<ul class="mine">${L.map(([p, t]) => row(p, t)).join("")}</ul>` : ""}${E.length ? `<h3 style="margin:36px 0 14px">Calls no longer on today’s list</h3><ul class="rs">${E.map(e => `<li><span class="g sm">You said ${e.said}</span><span>${esc(e.n)}${e.c ? ` to ${esc(e.c)}` : " leaving"}</span><span class="sm">${esc(e.now)}</span></li>`).join("")}</ul>` : ""}</section><section class="s w"><h2>Your quiz score</h2><p class="lead" style="margin:12px 0 20px">${me.best != null ? `Your best is ${+me.best} out of 10.` : "You haven’t played yet."}</p><a class="btn" href="#/quiz">${me.best != null ? "Play again" : "Take the quiz"}</a></section><div class="play" id="play">${play()}</div>`;
+    return `<section class="w page" style="padding-bottom:36px"><h1>Your page</h1><p class="lead" style="margin-top:16px">Your club, your calls and your quiz score. They stay in this browser, so nobody else sees them.</p></section>${clubBox()}<section class="s w"><h2>Your calls</h2><p class="lead" style="margin:12px 0 24px">${L.length ? `${pl(L.length, "call")} on live rumours. ${WINLINE}` : E.length ? "None on today’s live rumours." : "Nothing yet. Say yes or no to any rumour and it lands here."}</p>${L.length ? `${rhead}<ul class="mine">${L.map(([p, t]) => row(p, t)).join("")}</ul>` : ""}${E.length ? `<h3 style="margin:36px 0 14px">Calls no longer on today’s list</h3><ul class="rs">${E.map(e => `<li><span class="g sm">You said ${e.said}</span><span>${esc(e.n)}${e.c ? ` to ${esc(e.c)}` : " leaving"}</span><span class="sm">${esc(e.now)}</span></li>`).join("")}</ul>` : ""}</section><section class="s w"><h2>Your quiz score</h2><p class="lead" style="margin:12px 0 20px">${me.best != null ? `Your best is ${best()}.` : "You haven’t played yet."}</p><a class="btn" href="#/quiz">${me.best != null ? "Play again" : "Take the quiz"}</a></section><div class="play" id="play">${play()}</div>`;
   }
 }));
 
@@ -354,7 +364,7 @@ function draw(top) {
   let [, k = "", a = ""] = location.hash.split("/");
   try { a = decodeURIComponent(a); } catch { a = ""; }
   const known = V[k] ? k : "", nl = $("nav").scrollLeft;
-  $("#m").innerHTML = (OLD ? `<p class="w old">These numbers are ${pl(Math.floor(AGE / 24), "day")} old. Our updates have stopped for now, so check the news before you trust them.</p>` : "") + V[known](a);
+  $("#m").innerHTML = (OLD ? `<p class="w old">These numbers are ${pl(Math.floor(AGE / 24), "day")} old. Our updates have stopped for now, so check the news before you trust them.</p>` : "") + (unsaved ? `<p class="w old">This browser won’t let us save anything, so your club, calls and quiz score will be gone when you leave.</p>` : "") + V[known](a);
   const on = { club: "clubs", player: LEAD.includes(byId[a]) ? "stories" : "rumours", reporter: "trust", story: "stories" }[known] ?? known;
   $("nav").innerHTML = NAV.map(n => `<a href="#/${n[0]}"${n[0] == on ? ' aria-current="page"' : ""}>${n[1]}</a>`).join("");
   $("nav").scrollLeft = nl;
@@ -408,7 +418,7 @@ document.addEventListener("click", e => {
   else if (d.hero) { const x = $(".rail").scrollLeft; hi = +d.hero; $("#hero").innerHTML = heroIn(); $(".rail").scrollLeft = x; focus(`[data-hero="${hi}"]`); }
   else if (d.club != null) { setClub(d.club); focus("[data-club]"); }
   else if (d.q) { Q.a[Q.i] = d.q == "1"; $("#quiz").innerHTML = quiz(); focus("[data-qn]"); }
-  else if (d.qn != null) { Q.i++; if (Q.i >= Q.L.length) { fresh("tt-me", me); me.best = Math.max(me.best ?? 0, score()); save("tt-me", me); } $("#quiz").innerHTML = quiz(); focus("#quiz button"); }
+  else if (d.qn != null) { Q.i++; if (Q.i >= Q.L.length) keepBest(); $("#quiz").innerHTML = quiz(); focus("#quiz button"); }
   else if (d.again != null) { Q = null; $("#quiz").innerHTML = quiz(); focus("#quiz button"); }
   else if (d.copy != null) navigator.clipboard.writeText(`I got ${score()} out of ${Q.L.length} on the Transfer Truth quiz: which rumours really happened?`).then(() => b.textContent = "Copied", () => b.textContent = "Couldn’t copy");
   else if (d.show) { F.show = d.show; redraw(); focus(`[data-show="${d.show}"]`); }
