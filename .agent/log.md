@@ -194,3 +194,15 @@ One entry per task: date, commit, what changed, how it was verified.
 - **Decision (Harshil):** no Access login. Cloudflare wants a payment card even for the free plan, and
   the code and data are already public. The address is not linked anywhere and carries `noindex`.
 - **Verified:** `pytest -q`. The address itself can only be checked after the merge.
+
+- **Merged:** PR #14, squashed as ce23cde, 2026-12-29, on Harshil's word for that PR only.
+- **Checked on Cloudflare:** all 93 files match GitHub with the 6 security headers; old `feed.html` links work; files outside
+  `web/` give 404; every page in Chrome at 4 screen sizes, 0 failed. The first run, about a minute after the
+  address appeared, got some 404s; the full re-run and 200 repeat requests got none.
+
+## 2026-12-29: the real address (branch feat/real-address)
+
+- **Changed:** Cloudflare serves the new design at `transfer-truth.har27il.com`; the workers.dev address is off.
+- **Decision (Harshil):** connect it before the three green daily updates, because there is no audience yet. `noindex`
+  stays, and GitHub Pages stays up, until those updates are green.
+- **Verified:** `pytest -q`. The address itself can only be checked after the merge.

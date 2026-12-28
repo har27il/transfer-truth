@@ -4,8 +4,10 @@
   "name": "transfer-truth",
   "compatibility_date": "2026-12-28",
   "assets": { "directory": "./web" },
-  // The test address (transfer-truth.<account>.workers.dev). It has no login, so anyone who finds it can
-  // open it; web/_headers keeps it out of search engines. The real address is added at go-live.
-  "workers_dev": true,
+  // The real address. Cloudflare adds its DNS record and certificate when this deploys. Until go-live,
+  // web/_headers keeps it out of search engines.
+  "routes": [{ "pattern": "transfer-truth.har27il.com", "custom_domain": true }],
+  // No workers.dev address: it would be a second copy of the site.
+  "workers_dev": false,
   "preview_urls": false
 }
