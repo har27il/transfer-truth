@@ -119,3 +119,13 @@ One entry per task: date, commit, what changed, how it was verified.
   built pages checked in Chrome with the clock moved to 30 Dec, 1 Jan and 2 Feb.
 - **Not included:** rebuilt pages. The next daily update writes them; a local build is demo data.
 - PR #9 (Cloudflare step 1) was squash-merged as b448092.
+
+## 2026-12-28: data file for the new design (branch feat/design-a-data)
+
+- **Changed:** `site/build_data.py` writes `web/data.js` (live rumours, finished moves, reporter
+  records, news) in the daily update. No page reads it yet. The feed's filters moved into
+  `build_feed.load_live` so both use the same list. Lauren Davidson (deal 512) is excluded.
+- **Verified:** `pytest -q` 384 passed, 4 skipped. 20 guards removed in turn, 20 caught. The
+  current feed built from the same store before and after is identical. The data file was built
+  from 999 real reports in the ledger: 15 live players, 101 finished moves.
+- **Not proven:** the run on GitHub, whose store also holds posts that made no rumour.

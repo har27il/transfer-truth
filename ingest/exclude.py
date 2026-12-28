@@ -115,6 +115,7 @@ _WOMEN_PLAYER_NAMES = {
     # team" (235).
     "hannah cain", "kerolin", "sophie baggaley",
     "akane okuma",   # deal 210: "signed with Women's Super League club Aston Villa W.F.C."
+    "lauren davidson",   # deal 512: "She signed for Tottenham from Brann" (2026-12-28)
     # Europe
     "aitana bonmati", "alexia putellas", "caroline graham hansen",
     "vivianne miedema", "pernille harder", "fridolina rolfo", "ada hegerberg",

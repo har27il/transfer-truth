@@ -80,3 +80,15 @@ def test_headers_do_not_reach_other_sites_on_the_domain():
     hsts = [l for l in rules if "Strict-Transport-Security" in l]
     assert len(hsts) == 1 and "includeSubDomains" not in hsts[0]
     assert any("frame-ancestors 'none'" in l for l in rules)
+
+
+@pytest.mark.skipif(not shutil.which("bash"), reason="bash not available")
+def test_a_broken_data_step_warns_but_never_stops_the_daily_update(tmp_path):
+    """web/data.js feeds pages nobody can see yet; it must not be able to freeze the live ones."""
+    line = _line("python site/build_data.py")
+    assert WORKFLOW.index("site/build_feed.py\n") < WORKFLOW.index(line) < WORKFLOW.index(_line("git add "))
+    broken = line.replace("python site/build_data.py", "false")
+    assert broken != line
+    run = subprocess.run(["bash", "-e", "-c", broken + "\necho carried on"], cwd=tmp_path,
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    assert run.returncode == 0 and "::warning::" in run.stdout and "carried on" in run.stdout
