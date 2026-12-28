@@ -13,6 +13,7 @@ const H = (k, n) => `#/${k}/${encodeURIComponent(n).replace(/'/g, "%27")}`;
 const NOW = Date.now(), TODAY = new Date(NOW).toISOString().slice(0, 10);
 const pl = (n, w) => `${n} ${w}${n == 1 ? "" : "s"}`;
 const cap1 = s => s ? s[0].toUpperCase() + s.slice(1) : "";
+const plain = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const low1 = s => s ? s[0].toLowerCase() + s.slice(1) : "";
 
 /* ---------- words and dates ---------- */
@@ -29,6 +30,10 @@ const WINLINE = (() => {
   }
   return "";
 })();
+// The same limits as the old feed (build_feed.stale_after): an outage must never pass old rumours off as live.
+const AGE = DATA.updated ? (NOW - Date.parse(DATA.updated)) / 36e5 : 0;
+const OLD = AGE > ((DATA.windows || []).some(w => NOW >= Date.parse(w[1]) && NOW < Date.parse(w[2])) ? 48 : 120);
+const OURS = OLD ? `Our number on ${day(DATA.updated)}` : "Our number today";
 // Straight quotes to curly, and off with the "Papers:" and "- Monday's gossip" labels: the byline says that.
 const tidy = t => {
   t = String(t ?? "").replace(/^Papers: /, "").replace(/\s+-\s+(?:\w+(?:['’]s)?\s+)?gossip$/i, "");
@@ -61,7 +66,13 @@ const last = p => p.reports[0]?.[0] || "", quiet = p => !last(p) || ageDays(last
 const surname = p => { const n = p.n.replace(/ (?:Jr\.?|Junior|Júnior)$/i, ""); return n.match(/(?:^| )((?:(?:van|von|de|di|da|dos|ter|el|al) )+\S+)$/i)?.[1] || n.split(" ").pop(); };
 const joins = (p, t = main(p)) => t[0] ? `join ${t[0]}` : `leave ${p.from || "his club"}`;
 const ask = p => `Will ${surname(p)} ${joins(p)}?`;
-const move = p => esc(main(p)[0] ? `${p.from ? p.from + " to " : "To "}${main(p)[0]}` : `Leaving ${p.from || "his club"}`);
+const move = (p, t) => esc(t[0] ? `${p.from ? p.from + " to " : "To "}${t[0]}` : `Leaving ${p.from || "his club"}`);
+// Reports that move this destination's number. One naming no club counts for the only club still open, as in build_data.destinations.
+const about = (p, t) => {
+  const open = p.to.filter(x => x[0] && chance(x) > 2);
+  return p.reports.filter(r => r[3] != "denied" && (r[6] == null ? !t[0] || (open.length == 1 && open[0] == t) || p.to.length == 1 : r[6] == t[0]));
+};
+const furthest = (p, t) => chance(t) <= 2 ? 0 : Math.max(0, ...about(p, t).map(r => stage(r[3])[1]));
 const word = c => c <= 2 ? "Off" : c < 30 ? "Long shot" : c < 50 ? "Possible" : c < 75 ? "Likely" : "Nearly done";
 const newest = [...PL].sort((a, b) => last(b).localeCompare(last(a)));
 const CHECKING = "We’re checking this one: it doesn’t fit with the club our records have him at.";
@@ -94,6 +105,13 @@ DN.forEach(d => { CL[d.t]?.signed.push(d); CL[d.f]?.sold.push(d); });
 Object.values(CL).forEach(c => c.in.sort((a, b) => chance(b[1]) - chance(a[1])));
 const CLUBS = Object.values(CL).sort((a, b) => (b.in.length + b.out.length) - (a.in.length + a.out.length) || (b.signed.length + b.sold.length) - (a.signed.length + a.sold.length) || a.n.localeCompare(b.n));
 const clubNames = CLUBS.map(c => c.n).sort((a, b) => a.localeCompare(b));
+// The shown spelling can change from day to day ("Monaco", then "AS Monaco"), so a saved name or an old link finds today's.
+const words = n => plain(n).split(/[^a-z0-9]+/).filter(w => w && w != "and");
+const clubNow = n => {
+  if (CL[n]) return n;
+  const a = words(n), fit = a.length ? CLUBS.filter(c => { const b = words(c.n); return a.every(w => b.includes(w)) || b.every(w => a.includes(w)); }) : [];
+  return fit.length == 1 ? fit[0].n : n;
+};
 const clubLine = c => [c.in.length ? `${c.in.length} linked in` : "", c.out.length ? `${c.out.length} could leave` : ""].filter(Boolean).join(", ") || "No live rumours";
 
 /* ---------- reporters: only calls made before the announcement count ---------- */
@@ -108,13 +126,18 @@ const HONEST = "Records look better than they are: we have checked far more fini
 const load = k => { try { const v = JSON.parse(localStorage.getItem(k)); return v && typeof v == "object" ? v : {}; } catch { return {}; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
 const me = load("tt-me"), my = load("tt-calls");
-const cameBack = me.seen || ""; me.seen = TODAY; save("tt-me", me);
+if (me.club) me.club = clubNow(String(me.club));
+for (const k of Object.keys(my)) { const [id, c] = k.split("|"), to = c && `${id}|${clubNow(c)}`; if (to && to != k) { my[to] ??= my[k]; delete my[k]; } }
+save("tt-calls", my);
+// which reports were here last time, so "new" means new to this reader whatever date they carry
+const reportKeys = PL.flatMap(p => p.reports.map(r => p.id + "|" + (r[4] || r[2]))), had = Array.isArray(me.had) ? new Set(me.had) : null;
+me.had = reportKeys; save("tt-me", me);
 const myClub = () => me.club ? CL[me.club] || blank(me.club) : null;
 const keyOf = (p, t = main(p)) => p.id + "|" + (t[0] || "");
 const setCall = (k, v) => { if (my[k] === v) delete my[k]; else my[k] = v; save("tt-calls", my); };
-const called = () => PL.filter(p => my[keyOf(p)]);
-const callBtns = p => {
-  const k = esc(keyOf(p)), v = my[keyOf(p)];
+const called = () => PL.flatMap(p => p.to.filter(t => my[keyOf(p, t)]).map(t => [p, t]));      // any of his clubs, not just today's likeliest
+const callBtns = (p, t = main(p)) => {
+  const k = esc(keyOf(p, t)), v = my[keyOf(p, t)];
   return `<div class="call" role="group" aria-label="Your call on ${esc(p.n)}"><button data-my="${k}" data-v="y" aria-pressed="${v == "y"}">Yes</button><button data-my="${k}" data-v="n" aria-pressed="${v == "n"}">No</button></div>`;
 };
 const yours = p => {
@@ -134,16 +157,16 @@ const ALLST = [...LEAD.map(p => ({ href: H("player", p.id), q: ask(p), pic: phot
   ...Object.entries(STORIES).map(([id, s]) => ({ href: H("story", id), q: s.q, pic: picture(id, s.n, !!PH[id]), sub: `How it happened: ${s.n}` }))];
 
 /* ---------- pieces ---------- */
-const row = p => {
-  const c = chance(main(p)), r = p.reports[0], href = H("player", p.id);
-  return `<li class="row"><a href="${href}" tabindex="-1" aria-hidden="true">${face(p)}</a><a href="${href}"><h3>${esc(p.n)}</h3><span class="g sm">${move(p)}${p.to.length > 1 ? ` +${p.to.length - 1}` : ""}</span></a><span class="rp">${esc(tidy(r[2]))}<br><span class="g sm">${esc(byline(r))}, ${when(r[0])}</span></span><span class="n num">${c}%<small>${p.review ? "Checking" : word(c)}</small></span><span class="cl">${callBtns(p)}</span></li>`;
+const row = (p, t = main(p)) => {
+  const c = chance(t), r = p.reports[0], href = H("player", p.id);
+  return `<li class="row"><a href="${href}" tabindex="-1" aria-hidden="true">${face(p)}</a><a href="${href}"><h3>${esc(p.n)}</h3><span class="g sm">${move(p, t)}${p.to.length > 1 ? ` +${p.to.length - 1}` : ""}</span></a><span class="rp">${esc(tidy(r[2]))}<br><span class="g sm">${esc(byline(r))}, ${when(r[0])}</span></span><span class="n num">${c}%<small>${p.review ? "Checking" : word(c)}</small></span><span class="cl">${callBtns(p, t)}</span></li>`;
 };
 const rhead = `<div class="rh" aria-hidden="true"><span>Player</span><span class="rp">Latest report</span><span>Going by reporters</span><span>Your call</span></div>`;
 const rows = () => PL.filter(p => (!F.club || p.from == F.club || p.to.some(t => t[0] == F.club)) && (F.show == "all" || (F.show == "live" ? !quiet(p) && chance(main(p)) > 2 : chance(main(p)) <= 2)))
   .sort((a, b) => F.sort == "az" ? a.n.localeCompare(b.n) : (F.sort == "top" ? chance(main(b)) - chance(main(a)) : 0) || last(b).localeCompare(last(a)));
 const squares = r => '<i class="x"></i>'.repeat(r.miss) + "<i></i>".repeat(r.hit);
 const trow = r => `<a class="tr" href="${H("reporter", r.n)}"><h3>${esc(r.n)}</h3><span class="v ${verdict(r)[1]}">${verdict(r)[0]}</span><span class="g sm">${recLine(r)}</span><span class="sq" aria-hidden="true">${squares(r)}</span></a>`;
-const pcard = (p, t) => `<li><a href="${H("player", p.id)}">${photo(p)}<p class="n num">${chance(t)}%</p><h3>${esc(p.n)}</h3><span class="g sm">${esc(p.from)}</span></a></li>`;
+const pcard = (p, t) => `<li><a href="${H("player", p.id)}">${photo(p)}<p class="n num">${p.review ? "Checking" : chance(t) + "%"}</p><h3>${esc(p.n)}</h3><span class="g sm">${esc(p.from)}</span></a></li>`;
 const doneLine = d => `${esc(d.f ? `${d.f} to ${d.t}` : `To ${d.t}`)}${d.d ? ", " + day(d.d) : ""}`;
 const dcard = d => {
   const b = `${picture(slug(d.n), d.n, true)}<h3>${esc(d.n)}</h3><span class="g sm">${doneLine(d)}</span>`, s = TOLD[slug(d.n)];
@@ -164,8 +187,8 @@ const heroIn = () => {
   return `<div class="txt"><h1>${esc(ask(p))}</h1><p class="say">${esc(say(p))}</p><div class="two num"><span><b>${chance(main(p))}%</b>Going by reporters</span></div><div class="ask"><a class="btn" href="${H("player", p.id)}">Read the story</a>${callBtns(p)}</div><p class="vs" aria-live="polite">${yours(p)}</p></div><a class="pic" href="${H("player", p.id)}" tabindex="-1" aria-hidden="true">${photo(p, false)}</a><div class="rail" role="group" aria-label="Lead stories">${LEAD.map((p, i) => `<button data-hero="${i}" aria-pressed="${i == hi}">${face(p)}<span><b>${esc(surname(p))}</b><span class="num">${chance(main(p))}% to ${esc(joins(p))}</span></span></button>`).join("")}</div>`;
 };
 const sinceLast = () => {
-  if (!cameBack) return "";
-  const n = PL.reduce((a, p) => a + p.reports.filter(r => r[0] > cameBack).length, 0);
+  if (!had) return "";
+  const n = reportKeys.filter(k => !had.has(k)).length;
   return n ? `${pl(n, "new report")} since you were last here.` : "Nothing new since you were last here.";
 };
 const clubBox = () => {
@@ -173,13 +196,13 @@ const clubBox = () => {
   if (!CLUBS.length && !c) return "";
   if (!c) return `<div class="you" id="you"><div class="w"><div class="hdr"><h2>Who do you support?</h2><span class="g sm">${s || "We’ll put your club first. No account needed."}</span></div><div class="pick">${CLUBS.slice(0, 8).map(c => `<button class="chip" data-club="${esc(c.n)}">${esc(c.n)}</button>`).join("")}<select class="chip" id="myc" aria-label="Another club"><option value="">Another club</option>${clubNames.map(n => `<option>${esc(n)}</option>`).join("")}</select></div></div></div>`;
   const L = [...new Map([...c.out.map(p => [p.id, [p, main(p), "out"]]), ...c.in.map(([p, t]) => [p.id, [p, t, "in"]])]).values()].sort((a, b) => last(b[0]).localeCompare(last(a[0])));
-  return `<div class="you" id="you"><div class="w"><div class="hdr"><h2>${esc(c.n)}, your club</h2><span class="g sm">${L.length ? s || clubLine(c) : "No live rumours right now."}</span><button class="linkb" data-club="">Change club</button></div><div class="mine4">${L.slice(0, 4).map(([p, t, k]) => `<a href="${H("player", p.id)}">${face(p)}<span><b>${esc(p.n)}</b><span class="g sm">${k == "in" ? `${chance(t)}% to come in` : `${chance(t)}% to ${esc(joins(p))}`}</span></span></a>`).join("")}</div>${L.length > 4 ? `<p style="margin-top:14px"><a class="linkb" href="${H("club", c.n)}">All ${L.length} ${esc(c.n)} rumours</a></p>` : ""}</div></div>`;
+  return `<div class="you" id="you"><div class="w"><div class="hdr"><h2>${esc(c.n)}, your club</h2><span class="g sm">${L.length ? s || clubLine(c) : "No live rumours right now."}</span><button class="linkb" data-club="">Change club</button></div><div class="mine4">${L.slice(0, 4).map(([p, t, k]) => `<a href="${H("player", p.id)}">${face(p)}<span><b>${esc(p.n)}</b><span class="g sm">${p.review ? "We’re checking this one" : k == "in" ? `${chance(t)}% to come in` : `${chance(t)}% to ${esc(joins(p))}`}</span></span></a>`).join("")}</div>${L.length > 4 ? `<p style="margin-top:14px"><a class="linkb" href="${H("club", c.n)}">All ${L.length} ${esc(c.n)} rumours</a></p>` : ""}</div></div>`;
 };
 // the club with the most players linked, if there are enough faces to fill the wall
 const busiest = () => {
-  const c = [...CLUBS].sort((a, b) => b.in.length - a.in.length)[0], faces = c ? c.in.filter(([p]) => pic(p)) : [];
+  const c = CLUBS.map(c => ({ n: c.n, in: c.in.filter(x => !x[0].review) })).sort((a, b) => b.in.length - a.in.length)[0], faces = c ? c.in.filter(([p]) => pic(p)) : [];
   if (faces.length < 4) return "";
-  const talks = c.in.filter(x => chance(x[1]) >= 30).length, off = c.in.filter(x => chance(x[1]) <= 2).length;
+  const talks = c.in.filter(x => furthest(...x) >= 35).length, off = c.in.filter(x => chance(x[1]) <= 2).length;
   return `<div class="feat"><div class="w"><div class="txt"><h2>${esc(c.n)} are linked with ${c.in.length} players.</h2><p>${talks ? `${cap1(count(talks))} ${talks == 1 ? "has" : "have"} got as far as talks.` : "None has got as far as talks."}${off ? ` ${cap1(count(off))} ${off == 1 ? "has" : "have"} been ruled out.` : ""}</p><a class="btn" href="${H("club", c.n)}">See the whole list</a></div><div class="wall pics">${faces.slice(0, faces.length < 8 ? 4 : faces.length < 12 ? 8 : 12).map(([p]) => `<a href="${H("player", p.id)}" aria-label="${esc(p.n)}"><img src="p/${esc(p.id)}.jpg" alt="" loading="lazy"></a>`).join("")}</div></div></div>`;
 };
 const count = n => ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"][n] || String(n);
@@ -254,10 +277,9 @@ const nextUp = href => {
 const RUNG = [["Interested", 15], ["Talking", 35], ["Close", 60], ["Agreed", 80], ["Medical", 92], ["Confirmed", 99]];
 const ladder = p => {
   const t = main(p), c = chance(t), off = c <= 2;
-  const about = p.reports.filter(r => r[3] != "denied" && (r[6] == null ? p.to.length == 1 : r[6] == t[0]));
-  const far = off ? 0 : Math.max(0, ...about.map(r => stage(r[3])[1]));
+  const far = furthest(p, t);
   const text = off ? "Ruled out, so it isn’t on the ladder. It would take a new report to put it back."
-    : `${far ? `“${RUNG.find(r => r[1] == far)[0]}” is the furthest any report has gone. ` : ""}Our number is ${c}%. It blends every report, and counts newer ones and reporters with better records for more.`;
+    : `${far ? `“${RUNG.find(r => r[1] == far)[0]}” is the furthest any report has gone. ` : ""}${OURS} ${OLD ? "was" : "is"} ${c}%. It blends every report, and counts newer ones and reporters with better records for more.`;
   return `<section class="s w"><p class="g sm" style="margin-bottom:36px">${pic(p) ? credit(p.id) : ""}</p><h2>How far has it got?</h2><p class="lead" style="margin-top:12px">${text}</p><ul class="steps">${RUNG.map(([n, v]) => `<li class="${v == far ? "now" : v < far ? "p" : ""}"${v == far ? ' aria-current="step"' : ""}><b>${n}</b><span class="num">${v}%</span></li>`).join("")}</ul></section>`;
 };
 
@@ -269,7 +291,7 @@ const V = dict(Object.entries({
     return `${LEAD.length ? `<div class="hero"><div class="w in" id="hero">${heroIn()}</div></div>` : page("It’s quiet out there", `<p class="lead" style="margin:18px 0 48px">No live rumours today. ${WINLINE}</p>`)}
 ${clubBox()}
 <div class="w over">${cards.map(p => `<a class="card" href="${H("player", p.id)}">${photo(p)}<div><span class="g sm">${esc(byline(p.reports[0]))}, ${when(last(p))}</span><h3>${esc(p.n)}: ${chance(main(p))}% to ${esc(joins(p))}</h3><p class="g sm">${esc(tidy(p.reports[0][2]))}</p></div></a>`).join("")}<div class="lst"><div class="hdr" style="margin:0"><h3 style="font-size:22px">Latest news</h3><a class="sm" href="#/news">All news</a></div><ul>${nw.map(n => `<li><span class="g sm">${esc(n.o)}, ${when(n.d)}</span>${link(n.u, esc(tidy(n.t)))}</li>`).join("")}</ul></div></div>
-${PL.length ? `<section class="s w"><div class="hdr"><h2>Newest rumours</h2><span class="g sm upd">${UPDATED}</span><a href="#/rumours">All ${PL.length}</a></div>${rhead}<ul>${newest.slice(0, 6).map(row).join("")}</ul></section>` : ""}
+${PL.length ? `<section class="s w"><div class="hdr"><h2>Newest rumours</h2><span class="g sm upd">${UPDATED}</span><a href="#/rumours">All ${PL.length}</a></div>${rhead}<ul>${newest.slice(0, 6).map(p => row(p)).join("")}</ul></section>` : ""}
 ${busiest()}
 <div class="play" id="play">${play()}</div>
 <section class="s w"><div class="hdr"><h2>Did it really happen?</h2><a href="#/quiz">Take the quiz</a></div><p class="lead">Real reports from past windows, and some of them never came true. See if you can tell which.</p><p style="margin-top:20px"><a class="btn" href="#/quiz">${me.best != null ? `Beat your ${+me.best} out of 10` : "Start"}</a></p></section>
@@ -284,11 +306,12 @@ ${CLUBS.length ? `<section class="s w"><div class="hdr"><h2>Pick a club</h2><a h
     return storyHTML({ pic: picture(id, s.n, !!PH[id], false), q: s.q, d: s.d, kick: `How it happened: ${s.n}`, back: `<a class="back" href="#/stories">All stories</a>`, first: { a: `${s.n}, ${s.f} to ${s.t}`, b: `Signed on ${day(s.day, { month: "long", year: "numeric" })}` }, steps: toldSteps(s) })
       + `<section class="s w"><p class="g sm" style="margin-bottom:36px">${credit(id)}</p><h2>Every report we logged</h2><p class="lead g" style="margin:12px 0 24px">Oldest first. The percentage is what each one counts as on our scale.</p><ul class="rs">${s.h.map(rep).join("")}</ul></section>${nextUp(H("story", id))}`;
   },
-  rumours: () => page("Rumours", `<p class="g" style="margin-top:14px">${UPDATED}</p><div class="tools"><select class="chip" id="fc" aria-label="Club"><option value="">Every club</option>${clubNames.map(c => `<option${F.club == c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>${[["all", "All"], ["live", "Active"], ["off", "Ruled out"]].map(x => `<button class="chip" data-show="${x[0]}" aria-pressed="${F.show == x[0]}">${x[1]}</button>`).join("")}<select class="chip" id="fs" aria-label="Sort"><option value="new">Newest</option><option value="top"${F.sort == "top" ? " selected" : ""}>Most likely</option><option value="az"${F.sort == "az" ? " selected" : ""}>A to Z</option></select></div>${rhead}<ul id="rows">${rows().map(row).join("") || `<li style="padding:30px 0">${PL.length ? "Nothing matches. Try another club or “All”." : `No live rumours today. ${WINLINE}`}</li>`}</ul>`),
+  rumours: () => page("Rumours", `<p class="g" style="margin-top:14px">${UPDATED}</p><div class="tools"><select class="chip" id="fc" aria-label="Club"><option value="">Every club</option>${clubNames.map(c => `<option${F.club == c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>${[["all", "All"], ["live", "Active"], ["off", "Ruled out"]].map(x => `<button class="chip" data-show="${x[0]}" aria-pressed="${F.show == x[0]}">${x[1]}</button>`).join("")}<select class="chip" id="fs" aria-label="Sort"><option value="new">Newest</option><option value="top"${F.sort == "top" ? " selected" : ""}>Most likely</option><option value="az"${F.sort == "az" ? " selected" : ""}>A to Z</option></select></div>${rhead}<ul id="rows">${rows().map(p => row(p)).join("") || `<li style="padding:30px 0">${PL.length ? "Nothing matches. Try another club or “All”." : `No live rumours today. ${WINLINE}`}</li>`}</ul>`),
   clubs: () => page("Clubs", CLUBS.length ? `<div class="clubs" style="margin-top:32px">${CLUBS.map(clubA).join("")}</div>` : `<p class="lead" style="margin-top:18px">No club has a live rumour today. ${WINLINE}</p>`),
   club(n) {
+    n = clubNow(n);
     const c = CL[n]; if (!c) return V.clubs();
-    const R = [...new Set([...c.in.map(x => x[0]), ...c.out])].flatMap(p => p.reports).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 12), mine = me.club == n;
+    const R = [...new Set([...c.in.map(x => x[0]), ...c.out])].flatMap(p => p.reports.filter(r => p.from == n || r[6] == null || r[6] == n)).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 12), mine = me.club == n;
     return page(esc(n), `<p class="lead" style="margin-top:14px">${clubLine(c)}.</p><p style="margin-top:18px"><button class="chip" data-club="${mine ? "" : esc(n)}" aria-pressed="${mine}">${mine ? "Your club" : "Make this my club"}</button></p>${c.in.length ? `<h2 style="margin:56px 0 22px">Could come in</h2><ul class="gp">${c.in.map(x => pcard(...x)).join("")}</ul>` : ""}${c.out.length ? `<h2 style="margin:64px 0 22px">Could leave</h2><ul class="gp">${c.out.map(p => pcard(p, main(p))).join("")}</ul>` : ""}${c.signed.length + c.sold.length ? `<h2 style="margin:64px 0 14px">Done deals</h2><ul>${[...c.signed.map(d => ["In", d]), ...c.sold.map(d => ["Out", d])].map(([k, d]) => `<li style="padding:12px 0;border-top:1px solid var(--line)"><b style="font-weight:500">${k}</b> &nbsp;${esc(d.n)}${k == "Out" ? `, to ${esc(d.t)}` : d.f ? `, from ${esc(d.f)}` : ""} <span class="g">${day(d.d)}</span></li>`).join("")}</ul>` : ""}<h2 style="margin:64px 0 14px">What’s been reported</h2><ul class="rs">${R.map(rep).join("")}</ul>`, `<a class="back" href="#/clubs">All clubs</a>`);
   },
   player(id) {
@@ -297,7 +320,7 @@ ${CLUBS.length ? `<section class="s w"><div class="hdr"><h2>Pick a club</h2><a h
     const also = (club ? club.in : p.from ? CL[p.from].out.map(x => [x, main(x)]) : []).filter(x => x[0] != p).slice(0, 6);
     return storyHTML({
       pic: photo(p, false), q: esc(ask(p)), d: esc(say(p)), kick: esc(p.from ? `${p.n}, ${p.from}` : p.n), back: `<a class="back" href="#/${lead ? "stories" : "rumours"}">All ${lead ? "stories" : "rumours"}</a>`,
-      first: { pc: c, a: `To ${joins(p)}`, b: "Our number today" }, steps: autoSteps(p), extra: `<div class="ask"><span>Make your call</span>${callBtns(p)}</div><p class="vs" aria-live="polite">${yours(p)}</p>`
+      first: { pc: c, a: `To ${joins(p)}`, b: OURS }, steps: autoSteps(p), extra: `<div class="ask"><span>Make your call</span>${callBtns(p)}</div><p class="vs" aria-live="polite">${yours(p)}</p>`
     }) + `${ladder(p)}
 <section class="s w"><h2>Where he could be next</h2><p class="lead g" style="margin-top:12px">Going by reporters. Each club is judged on its own reports.</p><ul class="ds num">${p.to.map(d => `<li><b style="font-weight:500">${esc(d[0] || "Leaves, no club named")}</b><span><i class="b" style="width:${chance(d)}%"></i></span><span>${chance(d)}%</span></li>`).join("")}</ul></section>
 <section class="s w"><h2 style="margin-bottom:22px">Every report, and who said it</h2><ul class="rs">${p.reports.map(rep).join("")}</ul></section>
@@ -314,7 +337,7 @@ ${also.length ? `<section class="s w"><div class="hdr"><h2>${esc(club ? `Also li
   quiz: () => page("Did it really happen?", `<div class="quiz" id="quiz">${quiz()}</div>`),
   calls() {
     const L = called();
-    return `<section class="w page" style="padding-bottom:36px"><h1>Your page</h1><p class="lead" style="margin-top:16px">Your club, your calls and your quiz score. They stay in this browser, so nobody else sees them.</p></section>${clubBox()}<section class="s w"><h2>Your calls</h2><p class="lead" style="margin:12px 0 24px">${L.length ? `${pl(L.length, "call")} on live rumours. ${WINLINE}` : "Nothing yet. Say yes or no to any rumour and it lands here."}</p>${L.length ? `${rhead}<ul class="mine">${L.map(row).join("")}</ul>` : ""}</section><section class="s w"><h2>Your quiz score</h2><p class="lead" style="margin:12px 0 20px">${me.best != null ? `Your best is ${+me.best} out of 10.` : "You haven’t played yet."}</p><a class="btn" href="#/quiz">${me.best != null ? "Play again" : "Take the quiz"}</a></section><div class="play" id="play">${play()}</div>`;
+    return `<section class="w page" style="padding-bottom:36px"><h1>Your page</h1><p class="lead" style="margin-top:16px">Your club, your calls and your quiz score. They stay in this browser, so nobody else sees them.</p></section>${clubBox()}<section class="s w"><h2>Your calls</h2><p class="lead" style="margin:12px 0 24px">${L.length ? `${pl(L.length, "call")} on live rumours. ${WINLINE}` : "Nothing yet. Say yes or no to any rumour and it lands here."}</p>${L.length ? `${rhead}<ul class="mine">${L.map(([p, t]) => row(p, t)).join("")}</ul>` : ""}</section><section class="s w"><h2>Your quiz score</h2><p class="lead" style="margin:12px 0 20px">${me.best != null ? `Your best is ${+me.best} out of 10.` : "You haven’t played yet."}</p><a class="btn" href="#/quiz">${me.best != null ? "Play again" : "Take the quiz"}</a></section><div class="play" id="play">${play()}</div>`;
   }
 }));
 
@@ -323,21 +346,25 @@ function draw(top) {
   let [, k = "", a = ""] = location.hash.split("/");
   try { a = decodeURIComponent(a); } catch { a = ""; }
   const known = V[k] ? k : "", nl = $("nav").scrollLeft;
-  $("#m").innerHTML = V[known](a);
+  $("#m").innerHTML = (OLD ? `<p class="w old">These numbers are ${pl(Math.floor(AGE / 24), "day")} old. Our updates have stopped for now, so check the news before you trust them.</p>` : "") + V[known](a);
   const on = { club: "clubs", player: LEAD.includes(byId[a]) ? "stories" : "rumours", reporter: "trust", story: "stories" }[known] ?? known;
   $("nav").innerHTML = NAV.map(n => `<a href="#/${n[0]}"${n[0] == on ? ' aria-current="page"' : ""}>${n[1]}</a>`).join("");
   $("nav").scrollLeft = nl;
   $("#ft").classList.toggle("gap", !$("#m").lastElementChild.matches(".next,.play"));
-  if (top) { scrollTo(0, 0); const c = $("nav [aria-current]"); if (c) $("nav").scrollLeft = c.offsetLeft - $("nav").clientWidth / 3; }
+  if (top) { scrollTo(0, history.state?.y ?? 0); const c = $("nav [aria-current]"); if (c) $("nav").scrollLeft = c.offsetLeft - $("nav").clientWidth / 3; }
   sync();
 }
 const redraw = () => { const y = scrollY; draw(); scrollTo(0, y); sync(); };
 addEventListener("hashchange", () => { if ($("#dlg").open) $("#dlg").close(); draw(true); });
-addEventListener("scroll", sync, { passive: true });
+// Back returns to where the reader was: each history entry remembers its own scroll position.
+history.scrollRestoration = "manual";
+let timer;
+const keepPlace = () => { clearTimeout(timer); try { history.replaceState({ y: scrollY }, ""); } catch { } };
+addEventListener("scroll", () => { sync(); clearTimeout(timer); timer = setTimeout(keepPlace, 150); }, { passive: true });
+document.addEventListener("click", keepPlace, true);
 addEventListener("resize", () => { $$(".live").forEach(x => x.classList.remove("live")); sync(); });
 
 /* ---------- search ---------- */
-const plain = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const find = q => {
   q = plain(q.trim()); if (!q) return [];
   return [...PL.filter(p => plain(p.n).includes(q)).map(p => ({ href: H("player", p.id), n: p.n, s: p.from, p })),
@@ -382,4 +409,4 @@ document.addEventListener("click", e => {
 
 $("#ft").innerHTML = `<p>Chances come from the reports themselves. Interest counts as 15%, talks 35%, close 60%, agreed 80%, ruled out 2%. We blend every report on a move, and count newer ones and reporters with better records for more.</p><details><summary>Photo credits</summary><p>Photos from Wikimedia Commons, cropped: ${Object.values(PH).map(c => `${esc(c[0])}, ${esc(c[1])} (<a href="https://creativecommons.org/${LICENCE[c[2]]}/">${c[2]}</a>)`).join("; ")}.</p></details>`;
 hi = leadFor();
-draw();
+draw(true);

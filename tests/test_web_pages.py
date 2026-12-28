@@ -20,14 +20,15 @@ from stagemap import STAGE_P
 needs_node = pytest.mark.skipif(not shutil.which("node"), reason="node not available")
 
 RUN = r"""
-const fs = require("fs"), vm = require("vm"), [web, data, routes, saved] = JSON.parse(fs.readFileSync(0, "utf8"));
+const fs = require("fs"), vm = require("vm"), [web, data, routes, saved, now] = JSON.parse(fs.readFileSync(0, "utf8"));
 const out = {}, els = {}, on = {}, store = { ...saved };
 const el = s => els[s] ??= { innerHTML: "", dataset: {}, style: {}, scrollLeft: 0, clientWidth: 0, textContent: "", value: "",
   classList: { toggle() {}, contains: () => true, remove() {} }, addEventListener() {}, getBoundingClientRect: () => ({ top: 0, bottom: 0, height: 0 }),
   get lastElementChild() { return { matches: () => false }; } };
 const ctx = vm.createContext({ console, URL, location: { hash: "" }, innerWidth: 1000, innerHeight: 800, scrollY: 0, scrollTo() {},
-  addEventListener: (k, f) => on[k] = f, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => store[k] = v },
+  history: {}, setTimeout() {}, clearTimeout() {}, addEventListener: (k, f) => on[k] = f, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => store[k] = v },
   document: { querySelector: s => s == "nav [aria-current]" ? null : el(s), querySelectorAll: () => [], addEventListener() {} } });
+vm.runInContext(`Date.now = () => ${Date.parse(now)}`, ctx);
 const run = f => vm.runInContext(fs.readFileSync(web + "/" + f, "utf8"), ctx, { filename: f });
 if (data != null) vm.runInContext(data, ctx);
 run("photos.js"); run("stories.js");
@@ -44,9 +45,9 @@ console.log(JSON.stringify(out));
 """
 
 
-def draw(data, routes=None, saved=None):
+def draw(data, routes=None, saved=None, now="2026-12-28T18:00:00Z"):
     script = data if data is None or isinstance(data, str) else build_data.script(data)
-    r = subprocess.run(["node", "-e", RUN], input=json.dumps([str(WEB), script, routes, saved or {}]), capture_output=True,
+    r = subprocess.run(["node", "-e", RUN], input=json.dumps([str(WEB), script, routes, saved or {}, now]), capture_output=True,
                        text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr[-1500:]
     return json.loads(r.stdout)
@@ -82,7 +83,7 @@ def crowd(x):
     data["players"][-1].update({"from": club, "to": [["Hull" + x, 35]]})
     data["done"] += [{"n": "Morgan Rogers" + x, "f": club, "t": "Hull" + x, "d": ""}]
     data["reporters"][0]["calls"].append(["2026-07-02", "Eve Example" + x, "Leeds" + x, club, "talks", 1])
-    return data, {"tt-me": json.dumps({"club": club, "seen": "2026-01-01"})}
+    return data, {"tt-me": json.dumps({"club": club, "had": []})}
 
 
 def assert_only_text(pages, name_of_case):
@@ -135,6 +136,71 @@ def test_page_shows_the_sites_own_chance_and_the_right_club_for_each_report():
     assert 'data-pc="35" data-a="Arsenal: talking"' in html and 'data-pc="2" data-a="Chelsea: ruled out"' in html
     assert 'data-pc="" data-a="Staying at Leeds"' in html             # a new contract is no step towards leaving
     assert "“Talking” is the furthest" in html
+
+
+def player(pid, to, *reports, **more):
+    return {"id": pid, "n": pid.replace("-", " ").title(), "from": "Leeds", "to": to, "review": False,
+            "reports": [["2026-12-2%d" % (9 - i), "BBC Sport", f"{pid} {stage} {club}", stage, f"https://example.com/{pid}/{i}", "BBC Sport", club]
+                        for i, (stage, club) in enumerate(reports)], **more}
+
+
+@needs_node
+def test_a_report_naming_no_club_counts_for_the_only_club_still_open():
+    data = sample()
+    data["players"] = [player("one-open", [["Arsenal", 58], ["Chelsea", 2]], ("agreement", None), ("denied", "Chelsea"), ("interest", "Arsenal")),
+                       player("two-open", [["Arsenal", 15], ["Chelsea", 15]], ("agreement", None), ("interest", "Chelsea"), ("interest", "Arsenal"))]
+    pages = draw(data)
+    assert "“Agreed” is the furthest" in pages["player/one-open"]
+    assert "“Interested” is the furthest" in pages["player/two-open"]
+
+
+@needs_node
+def test_club_summary_goes_by_reported_stages_and_leaves_out_players_we_doubt():
+    data, ids = sample(), ["ivan-toney", "lewis-hall", "nico-paz", "phil-foden", "jadon-sancho"]
+    data["players"] = [player(i, [["Arsenal", 25]], ("interest", "Arsenal"), *([("talks", "Arsenal")] if i == ids[0] else [])) for i in ids]
+    data["players"][1]["review"] = True
+    pages = draw(data, saved={"tt-me": json.dumps({"club": "Arsenal"})})
+    assert "Arsenal are linked with 4 players" in pages[""] and "One has got as far as talks" in pages[""]
+    assert "We’re checking this one" in pages[""] and pages["club/Arsenal"].count(">Checking<") == 1
+
+
+@needs_node
+def test_a_club_page_lists_only_reports_about_that_club():
+    data = sample()
+    data["players"] = [player("antonio-nusa", [["Arsenal", 15], ["Chelsea", 15]], ("interest", "Arsenal"), ("interest", "Chelsea"))]
+    pages = draw(data)
+    assert "nusa interest Chelsea" in pages["club/Chelsea"] and "nusa interest Arsenal" not in pages["club/Chelsea"]
+    assert "nusa interest Arsenal" in pages["club/Leeds"] and "nusa interest Chelsea" in pages["club/Leeds"]
+
+
+@needs_node
+def test_saved_calls_and_club_survive_a_new_favourite_and_a_new_spelling():
+    data = sample()
+    data["players"] = [player("antonio-nusa", [["Chelsea", 35], ["AS Monaco", 15]], ("talks", "Chelsea"), ("interest", "AS Monaco"))]
+    saved = {"tt-me": json.dumps({"club": "Monaco"}), "tt-calls": json.dumps({"antonio-nusa|Monaco": "y"})}
+    pages = draw(data, ["calls", "club/Monaco"], saved)
+    assert "AS Monaco, your club" in pages["calls"] and "1 call on live rumours" in pages["calls"]
+    assert "Leeds to AS Monaco" in pages["calls"] and "<h1>AS Monaco</h1>" in pages["club/Monaco"]
+    data["players"].append(player("nico-paz", [["Manchester City", 15]], ("interest", "Manchester City")))
+    assert "Manchester United, your club" in draw(data, ["calls"], {"tt-me": json.dumps({"club": "Manchester United"})})["calls"]
+
+
+@needs_node
+def test_new_reports_are_the_ones_this_reader_has_not_had():
+    data = sample()
+    data["players"] = [player("nico-paz", [["Arsenal", 15]], ("interest", "Arsenal"), ("interest", "Arsenal"))]
+    had = ["nico-paz|https://example.com/nico-paz/0"]          # the other one carries an older date
+    assert "1 new report since" in draw(data, saved={"tt-me": json.dumps({"had": had})})[""]
+    assert "Nothing new since" in draw(data, saved={"tt-me": json.dumps({"had": had + ["nico-paz|https://example.com/nico-paz/1"]})})[""]
+
+
+@needs_node
+@pytest.mark.parametrize("now, stale", [("2026-12-31T17:00:00Z", False), ("2027-01-02T18:00:00Z", True)])
+def test_every_page_says_when_the_updates_have_stopped(now, stale):
+    """Same limits as the old feed: 48 hours in a window, 120 outside one."""
+    pages = {k: v for k, v in draw(sample(), now=now).items() if k not in ("stage", "search", "answers")}
+    assert len(pages) > 10 and all(("Our updates have stopped" in h) == stale for h in pages.values())
+    assert ("Our number on 28 Dec" if stale else "Our number today") in pages["player/ann-example"]
 
 
 @needs_node
