@@ -4,7 +4,8 @@
   "name": "transfer-truth",
   "compatibility_date": "2026-12-28",
   "assets": { "directory": "./web" },
-  // Test address only, behind a Cloudflare Access login. The real address is added at go-live.
-  "workers_dev": true,
+  // No public address at all until the Cloudflare Access login is on. Then set this to true for the
+  // private test address. The real address is added at go-live.
+  "workers_dev": false,
   "preview_urls": false
 }

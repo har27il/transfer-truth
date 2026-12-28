@@ -55,6 +55,15 @@ def test_cloudflare_serves_only_web_and_claims_no_real_address():
     assert "main" not in cfg and "vars" not in cfg
     # an address on the shared domain is a go-live decision, never a side effect of a push
     assert "routes" not in cfg and "route" not in cfg
+    # flip only once the Access login is confirmed on, or the first deploy is public
+    assert cfg["workers_dev"] is False and cfg["preview_urls"] is False
+
+
+def test_bot_commit_does_not_ask_hosts_to_skip_it():
+    """Cloudflare deploys from the bot's commit; a skip marker could freeze the site while the run stays green."""
+    message = _line("git commit -m")
+    assert "live update" in message
+    assert not re.search(r"skip ci|ci skip|no ci|skip actions|actions skip|cf-", message, re.I)
 
 
 def test_headers_do_not_reach_other_sites_on_the_domain():
