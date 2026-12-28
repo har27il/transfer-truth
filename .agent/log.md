@@ -87,3 +87,17 @@ One entry per task: date, commit, what changed, how it was verified.
   "9999-12" no longer crashes the resolver. 359 passed, 4 skipped; 6 of 6 guards caught.
   Left for a follow-up: the other Minors and Sonar's exact-float check in engine/golden.py
   (safe there: the value is a count divided by itself).
+
+## 2026-12-28: private Cloudflare test site, step 1 (branch feat/cloudflare-hosting, 6e9cd0a, b51658e)
+
+- **Changed:** the daily update also copies both pages to `web/` and commits them;
+  `wrangler.jsonc` and `web/_headers` let Cloudflare serve that folder. `docs/` and GitHub
+  Pages are unchanged. `workers_dev` stays false (no address) until the Access login is on.
+  Bot commits lost their skip marker, which Cloudflare may honour.
+- **Verified:** `pytest -q` 363 passed, 4 skipped. 6 guards removed in turn, 6 caught. Both
+  pages checked in Chrome with the headers on at 1707 and 390 px: links, dark mode and
+  fonts work, no console errors. Rebuild, copy, secret check and commit rehearsed in a
+  throwaway clone. /code-review: 2 findings, both fixed. /security-review: none.
+- **Not proven:** that Cloudflare deploys the bot's commits (needs the real setup). The
+  push step was not rehearsed; it did not change.
+- **At go-live:** remove `X-Robots-Tag: noindex` from `web/_headers`.
