@@ -103,4 +103,8 @@ One entry per task: date, commit, what changed, how it was verified.
 - **Independent review (fresh tab, dca9485):** 1 important finding, fixed: a test required
   "no address yet", so switching the address on would have failed the daily update's test
   gate. Address settings are no longer tested; serving only `web/` still is.
+- **PR #9, CodeRabbit:** 2 Minors. Fixed: an inline comment in `wrangler.jsonc` crashed a test,
+  which would have stopped the daily update (364 passed after). Left for its own PR, already on
+  main: `countdown_js()` keeps "Winter opens in N days" from the opening moment until the next
+  rebuild. SonarCloud's duplication failure is accepted: `web/` is a copy of `docs/`.
 - **At go-live:** remove `X-Robots-Tag: noindex` from `web/_headers`.

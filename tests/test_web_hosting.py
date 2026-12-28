@@ -23,6 +23,13 @@ def _git(cwd, *args):
                           capture_output=True, text=True).stdout
 
 
+def _jsonc(text):
+    """Parse JSON with comments and trailing commas, leaving anything inside quotes alone."""
+    string = r'("(?:\\.|[^"\\])*")'
+    text = re.sub(string + r"|//[^\n]*|/\*.*?\*/", lambda m: m[1] or "", text, flags=re.S)
+    return json.loads(re.sub(string + r"|,(?=\s*[}\]])", lambda m: m[1] or "", text))
+
+
 @pytest.mark.skipif(not shutil.which("git"), reason="git not available")
 def test_daily_update_copies_both_pages_to_web_and_stages_them(tmp_path):
     copy, add = _line("cp docs/"), _line("git add ")
@@ -52,8 +59,13 @@ def test_cloudflare_serves_only_web():
     """Serving any other folder would publish the whole repo. Address settings (workers_dev, routes)
     are deliberately not checked: this suite gates the daily update, and going live must not stop it."""
     text = (ROOT / "wrangler.jsonc").read_text(encoding="utf-8")
-    cfg = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
-    assert cfg["assets"]["directory"] == "./web"
+    assert _jsonc(text)["assets"]["directory"] == "./web"
+
+
+def test_settings_file_may_use_any_valid_comment_style():
+    """A harmless comment in wrangler.jsonc must never crash this suite and stop the daily update."""
+    text = '{ /* a\n b */ "u": "https://x/*y*/", // note, "u": 1\n "l": [1, 2,], }'
+    assert _jsonc(text) == {"u": "https://x/*y*/", "l": [1, 2]}
 
 
 def test_bot_commit_does_not_ask_hosts_to_skip_it():
