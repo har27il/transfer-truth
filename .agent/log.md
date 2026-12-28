@@ -100,4 +100,7 @@ One entry per task: date, commit, what changed, how it was verified.
   throwaway clone. /code-review: 2 findings, both fixed. /security-review: none.
 - **Not proven:** that Cloudflare deploys the bot's commits (needs the real setup). The
   push step was not rehearsed; it did not change.
+- **Independent review (fresh tab, dca9485):** 1 important finding, fixed: a test required
+  "no address yet", so switching the address on would have failed the daily update's test
+  gate. Address settings are no longer tested; serving only `web/` still is.
 - **At go-live:** remove `X-Robots-Tag: noindex` from `web/_headers`.
