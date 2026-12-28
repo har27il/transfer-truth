@@ -142,6 +142,80 @@ def test_an_agreement_that_fell_through_does_not_end_the_other_rumours(world):
     assert ["Arsenal", 35] in p["to"] and len(p["to"]) == 2
 
 
+def test_a_denial_naming_no_club_also_stops_an_agreement_ending_the_other_rumours(world):
+    world.claim("Off Again", "Leeds", "Arsenal", "talks", 8)
+    world.claim("Off Again", "Leeds", "Chelsea", "agreement", 7)
+    world.claim("Off Again", "Leeds", None, "denied", 6)
+    [p] = world.build()["players"]
+    assert {club for club, _ in p["to"]} == {"Arsenal", "Chelsea"}
+
+
+def test_each_report_says_which_club_it_is_about(world):
+    world.claim("Ann Example", "Leipzig", "Spurs", "talks", 1)
+    world.claim("Ann Example", "Leipzig", None, "interest", 2)
+    world.claim("Bob Example", "Leipzig", "Tottenham Hotspur", "talks", 3)
+    [ann] = [p for p in world.build()["players"] if p["id"] == "ann-example"]
+    assert [r[6] for r in ann["reports"]] == ["Tottenham Hotspur", None]
+
+
+def test_a_new_contract_under_another_spelling_of_his_club_is_not_a_move(world):
+    world.claim("Stay Example", "Monaco", "Arsenal", "talks", 5)
+    world.claim("Stay Example", "Monaco", "AS Monaco", "agreement", 1)
+    [p] = world.build()["players"]
+    assert p["from"] == "AS Monaco" and p["to"] == [["Arsenal", 35]]
+
+
+def test_the_page_is_told_where_reports_naming_no_club_were_counted(world):
+    world.claim("One Open", "Leeds", "Chelsea", "interest", 18)
+    world.claim("One Open", "Leeds", "Chelsea", "denied", 6)          # shut, yet its number is above 2%
+    world.claim("One Open", "Leeds", "Arsenal", "interest", 8)
+    world.claim("One Open", "Leeds", None, "agreement", 1)
+    world.claim("Two Open", "Leeds", "Chelsea", "interest", 5)
+    world.claim("Two Open", "Leeds", "Arsenal", "interest", 5)
+    world.claim("Two Open", "Leeds", None, "agreement", 1)
+    world.claim("None Named", "Leeds", None, "talks", 1)
+    ps = {p["n"]: p for p in world.build()["players"]}
+    assert dict(ps["One Open"]["to"])["Chelsea"] > 2
+    assert [ps[n]["loose"] for n in ("One Open", "Two Open", "None Named")] == ["Arsenal", False, None]
+
+
+def test_a_club_is_shut_when_its_newest_report_rules_it_out(world):
+    world.claim("Off Now", "Leeds", "Arsenal", "agreement", 3)
+    world.claim("Off Now", "Leeds", "Arsenal", "denied", 0)
+    world.claim("Back On", "Leeds", "Arsenal", "denied", 3)
+    world.claim("Back On", "Leeds", "Arsenal", "interest", 1)
+    world.claim("Disputed", "Leeds", "Arsenal", "here_we_go", 1)
+    world.claim("Disputed", "Leeds", "Arsenal", "denied", 1)          # same day: contested, not off
+    world.claim("Not For Sale", "Leeds", "Arsenal", "interest", 3)
+    world.claim("Not For Sale", "Leeds", None, "denied", 1)
+    ps = {p["n"]: p for p in world.build()["players"]}
+    assert ps["Off Now"]["to"][0][1] > 30                             # the number alone would mislead
+    assert {n: p["shut"] for n, p in ps.items()} == {
+        "Off Now": ["Arsenal"], "Back On": [], "Disputed": [], "Not For Sale": ["Arsenal"]}
+
+
+def test_a_club_still_possible_comes_before_one_ruled_out(world):
+    world.claim("Two Clubs", "Leeds", "Arsenal", "agreement", 2)
+    world.claim("Two Clubs", "Leeds", "Arsenal", "denied", 1)
+    world.claim("Two Clubs", "Leeds", "Chelsea", "interest", 0)
+    [p] = world.build()["players"]
+    chances = dict(p["to"])
+    assert p["shut"] == ["Arsenal"] and chances["Arsenal"] > chances["Chelsea"]      # the number alone would put Arsenal first
+    assert [c for c, _ in p["to"]] == ["Chelsea", "Arsenal"]
+
+
+def test_other_spellings_lead_to_the_one_shown_and_never_to_a_different_club(world):
+    world.claim("Ann Example", "Monaco", "Dundee", "talks")
+    world.deals = [_deal("1", "One", "AS Monaco", "Dundee United")]
+    names = world.build()["aka"]
+    assert names["Monaco"] == "AS Monaco" and "Dundee United" not in names and "Dundee" not in names
+
+
+def test_the_page_is_told_when_each_window_opens_and_shuts(world):
+    world.claim("Live Example", "Leipzig", "Arsenal", "talks")
+    assert ["Winter", "2027-01-01T00:00:00Z", "2027-02-01T23:00:00Z"] in world.build()["windows"]
+
+
 def test_one_entry_per_player_across_a_window_changeover(world):
     world.claim("Ann Example", "Leipzig", "Arsenal", "interest", 5)
     world.claim("Ann Example", "Leipzig", "Arsenal", "talks", 1)
@@ -174,6 +248,13 @@ def test_one_spelling_per_club(world):
     assert {(p["from"], p["to"][0][0]) for p in ps} == {("Newcastle United", "Tottenham Hotspur")}
 
 
+def test_one_spelling_for_clubs_written_with_and_or_as(world):
+    world.claim("Ann Example", "Brighton and Hove Albion", "Monaco", "talks")
+    world.claim("Bob Example", "Brighton & Hove Albion", "AS Monaco", "talks")
+    ps = world.build()["players"]
+    assert len({(p["from"], p["to"][0][0]) for p in ps}) == 1 and ps[0]["to"][0][0] == "AS Monaco"
+
+
 AUTO = "[auto] player joined Leeds - the rumoured destination"
 
 
@@ -193,6 +274,7 @@ AUTO = "[auto] player joined Leeds - the rumoured destination"
     (AUTO + ' (move_date 2025-07-09) | "He signed"', ""),
     (AUTO + " | On 2nd July 2026, he signed.", "2026-07-02"),
     (AUTO + " | Under contract until 30 June 2026, he then signed.", ""),
+    (AUTO + " | Until 30 June 2026 he was a Leeds player. He signed later.", ""),
     (AUTO + " | On 25 July 2026, he signed.", ""),                                   # after we checked
 ])
 def test_a_signing_date_is_shown_only_when_known(notes, expected):
@@ -264,6 +346,18 @@ def test_a_reporter_is_only_judged_on_the_club_they_named(world):
                     q("3", "Wrong", "Three set to leave"), q("3", "Right", "Spurs bid for Three")]
     [r] = world.build()["reporters"]
     assert (r["n"], r["hit"], r["miss"]) == ("Right", 2, 1)
+
+
+def test_a_nickname_inside_another_clubs_name_does_not_count(world):
+    world.claim("Live Example", "Leipzig", "Arsenal", "talks")
+    world.deals = [_deal("1", "One", "A Town", "Real Madrid"), _deal("2", "Two", "A Town", "Atletico Madrid"),
+                   _deal("3", "Three", "A Town", "Brighton & Hove Albion"),
+                   _deal("4", "Four", "Brighton and Hove Albion", "B Town", outcome="unknown")]
+    q = lambda did, src, quote: _report(did, src, "2026-07-01", "talks", quote=quote)
+    world.claims = [q("1", "Wrong", "Atletico Madrid agree a deal for One"),
+                    q("1", "Right", "Madrid agree a deal for One"), q("3", "Right", "Brighton bid for Three")]
+    [r] = world.build()["reporters"]
+    assert (r["n"], r["hit"]) == ("Right", 2)
 
 
 def test_british_summer_time_is_not_read_as_utc(world):

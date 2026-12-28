@@ -10,8 +10,9 @@ the cadence tracks the transfer window; see Pipeline).
 Always read **DESIGN.md** before making any visual or UI decision. All fonts, colours,
 spacing, layout, and aesthetic direction are defined there. Do not deviate without
 explicit user approval. In QA, flag any code that doesn't match DESIGN.md.
-- The one rule: ink-on-paper monochrome, **the credibility meter is the only colour**.
-- **Mobile is a hard requirement** — design every viewport (see DESIGN.md → Responsive).
+- `web/` is the new design (Cloudflare). `docs/`, built by `site/`, is the old one: GitHub Pages only, frozen, deleted after go-live.
+- The one rule: real photos and quiet type; **red marks what you can press, how likely a move is, and what went wrong**, nothing else.
+- **Mobile is a hard requirement** — design every viewport (see DESIGN.md → Every screen).
   Never ship "just stacked on mobile"; test 360 / 414 / 768 / 1180px.
 
 ## Guardrails (do not break)
@@ -33,7 +34,9 @@ explicit user approval. In QA, flag any code that doesn't match DESIGN.md.
 
 ## Build
 - Feed: `python site/build_feed.py` · Leaderboard: `python site/build_leaderboard.py`
-- Shared theme: `site/theme.py` (both pages pull head + header from here).
+- Shared theme: `site/theme.py` (both old pages pull head + header from here).
+- New design: `web/index.html`, `app.js`, `style.css`, `stories.js`, `photos.js`. Data: `python site/build_data.py` → `web/data.js`.
+  Headlines and names are outside text: everything from `DATA` goes through `esc()` in `app.js`.
 - Tests: `python -m pytest -q`
 
 ## Pipeline (update-site.yml — the real orchestrator)
@@ -51,7 +54,7 @@ layer — it's a straight line, not a graph, and that's correct for what it does
 5. *(dispatch-only)* `python ingest/backfill.py` if `backfill_since` passed
 6. `python ingest/bridge.py` — proposes new `deals.csv` rows as `verified=auto`
 7. *(skipped on backfill dispatches)* `python outcome/apply.py` — Wikipedia positive-evidence resolution
-8. `scoring/score.py` → `site/build_leaderboard.py` → `site/build_feed.py` → copy both pages to `web/` (Cloudflare serves it, see `wrangler.jsonc`)
+8. `scoring/score.py` → `site/build_leaderboard.py` → `site/build_feed.py` → `site/build_data.py` writes `web/data.js` (Cloudflare serves `web/`, see `wrangler.jsonc`; its pages are hand-written, never built)
 9. Secret guard: `git grep` for `nvapi-` pattern (excluding `.github`), fails loud if found
 10. Commit-on-change: stages exactly `ground-truth/deals.csv`, `ground-truth/journalist_claims.csv`,
     `docs/`, `web/`, `scoring/leaderboard.json` → commits as `transfer-bot` → rebase → push

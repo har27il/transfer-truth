@@ -141,3 +141,27 @@ One entry per task: date, commit, what changed, how it was verified.
   only if its headline names the club. `scoring/score.py` has the same weakness (not changed).
 - **Re-check of that fix (same tab, 2030501):** all 9 fixed, nothing important new. Left as rare:
   short nicknames ("Madrid", "Inter") can match a second club, and the list of women's names has gaps.
+
+## 2026-12-28: the new design's pages (branch feat/design-a-pages)
+
+- **Changed:** `web/` now holds design A as hand-written pages that draw `web/data.js`: 43 credited
+  photos, live stories made from the reports, two hand-written stories for finished deals, no bookmaker
+  odds. The daily update no longer copies the old pages into `web/`; `docs/` (GitHub Pages) is untouched.
+  Old `feed.html` links lead to the rumours. Scripts may only come from our own files. DESIGN.md rewritten.
+- **Data file:** the three CodeRabbit fixes from PR #11, one spelling for Brighton and Monaco, and two
+  new fields: the club each report is about, and the window dates.
+- **Verified:** `pytest -q`, and `checks/site.py` in the prototypes folder: every page in Chrome with the
+  real headers at 8 screen sizes, with ledger, published, hostile and empty data. Each escape and guard
+  was removed in turn; the ones left uncaught hold no outside text.
+- **/code-review, twice:** 9 then 6 important findings, all fixed, each with a check that fails without
+  the fix. Main ones: no warning when updates stop; doubted rumours shown as normal; saved calls and
+  clubs lost; Back losing your place; a new contract shown as a move; the name tile covering the headline.
+- **/security-review:** nothing found (run on 7037322, before the fixes below).
+- **Independent review (fresh tab, 7037322):** 6 findings, 5 fixed with tests that fail on that commit:
+  reports we did not count shown with a percentage; a move just ruled out still called "Possible"; late
+  "updates have stopped" warning on older data; ended calls vanishing; blank page if a data file is missing.
+  The sixth is merge timing: the daily run on main can make `web/feed.html` conflict; keep this branch's.
+- **Re-check of those fixes (same tab, 4e95e77):** one important gap, now fixed with tests that fail on that
+  commit: a player with a live rumour was filed as "Ruled out" when a different club was ruled out. Also
+  "ruled out" now appears wherever such a number is shown, and old calls say what became of the player.
+- **Not proven:** Cloudflare's own handling of `_headers` and `feed.html`, and the run on GitHub.

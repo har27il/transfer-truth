@@ -1,10 +1,10 @@
 # Cloudflare response headers for every page in web/. GitHub Pages ignores this file.
-# The pages carry their own <style>, <script> and onclick, and load two Google Fonts,
-# hence 'unsafe-inline' and the two font hosts. Nothing else may load.
+# Scripts run only from our own files, never from inside a page, so a headline can't run code.
+# Styles also come from Google Fonts and from style="" attributes, hence 'unsafe-inline' there.
 # X-Robots-Tag keeps the test address out of search engines: REMOVE it at go-live.
 # HSTS leaves out includeSubDomains so it never affects another site on the domain.
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
