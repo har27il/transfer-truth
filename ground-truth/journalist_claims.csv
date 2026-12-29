@@ -1025,3 +1025,4 @@ claim_id,deal_id,source_name,platform,claim_date,stage,source_url,raw_quote,veri
 1104,520,Sky Sports,rss,2026-12-10,denied,https://www.skysports.com/football/news/12691/13622323/will-lankshear-transfer-news-middlesbrough-insist-striker-not-for-sale-amid-interest-from-everton-and-newcastle,"Boro insist Lankshear not for sale amid Newcastle, Everton interest",auto
 1105,521,BBC Sport,rss,2026-12-28,rumour_link,https://www.bbc.co.uk/sport/football/articles/cmq88kj9pgk3o?at_medium=RSS&at_campaign=rss,Liverpool & Chelsea eye Carreras - Tuesday's gossip,auto
 1106,522,BBC Sport,rss,2026-12-29,rumour_link,https://www.bbc.co.uk/sport/football/articles/c8r44225gzzro?at_medium=RSS&at_campaign=rss,'Hibs eye Tottenham centre-back Dorrington' - gossip,auto
+1107,523,BBC Sport,rss,2026-12-29,interest,https://www.bbc.co.uk/sport/football/articles/cw800ygnnkzlo?at_medium=RSS&at_campaign=rss,Chelsea open to selling Fofana - Wednesday's gossip,auto
