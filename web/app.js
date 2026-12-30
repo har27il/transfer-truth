@@ -30,15 +30,23 @@ const WINLINE = (() => {
   return "";
 })();
 // `updated` is the last healthy update, so a run that half-failed does not make old rumours look new.
-const AGE = DATA.updated ? (NOW - Date.parse(DATA.updated)) / 36e5 : 0;
 const hoursOrDays = h => h < 48 ? pl(Math.floor(h), "hour") : pl(Math.floor(h / 24), "day");
 // Date and time are joined here, not by the browser: browsers differ on "28 December at" and "28 December,".
 const clock = d => `${d.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZoneName: "short" })}`;
-const UPDATED = DATA.updated ? `Updated ${AGE < 1 ? "less than an hour" : hoursOrDays(AGE)} ago (${clock(new Date(DATA.updated))})` : "";
-// Updates come three times a day in a window and twice a week outside one: past these limits, one is late.
-// 30, not 24: over summer 2026 two healthy gaps passed 24 hours, and every real outage passed 30.
-const OLD = AGE > (!DATA.windows || DATA.windows.some(w => NOW >= Date.parse(w[1]) && NOW < Date.parse(w[2])) ? 30 : 120);
-const OURS = OLD ? `Our number on ${new Date(DATA.updated).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : "Our number today";
+let UPDATED = "", LATE = "", OURS = "Our number today";
+// Worked out again on every page and when a tab is opened again: one left open must not call old numbers new.
+const setAge = () => {
+  if (!DATA.updated) return;
+  const now = Date.now(), since = d => (now - Date.parse(d)) / 36e5, at = new Date(DATA.updated), age = since(DATA.updated);
+  // Updates come three times a day in a window and twice a week outside one, so past 30 hours or 120 one is late. A window's
+  // 30 hours start when it opens. 30, not 24: over summer 2026 healthy gaps reached 24.4 hours, and every outage passed 37.
+  const open = DATA.windows ? DATA.windows.find(w => since(w[1]) >= 0 && since(w[2]) < 0) : ["", DATA.updated];
+  const late = age > 120 || (open && Math.min(age, since(open[1])) > 30);
+  UPDATED = `Updated ${age < 1 ? "less than an hour" : hoursOrDays(age)} ago (${clock(at)})`;
+  LATE = late ? `These numbers are ${hoursOrDays(age)} old. Our updates ${age < 48 ? "are running late" : "have stopped for now"}, so check the news before you trust them.` : "";
+  OURS = late ? `Our number on ${at.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : "Our number today";
+};
+setAge();
 // Straight quotes to curly, and off with the "Papers:" and "- Monday's gossip" labels: the byline says that.
 const tidy = t => {
   t = String(t ?? "").replace(/\s+/g, " ").replace(/^Papers: /, "").replace(/ - (?:\w+(?:['’]s)? )?gossip$/i, "");
@@ -301,8 +309,8 @@ const RUNG = [["Interested", 15], ["Talking", 35], ["Close", 60], ["Agreed", 80]
 const ladder = p => {
   const t = main(p), c = chance(t), out = off(p, t);
   const far = furthest(p, t);
-  const text = out ? `The newest report rules it out, so it isn’t on the ladder.${c > 2 ? ` ${OURS} ${OLD ? "was" : "is"} still ${c}%, because it blends in what came before.` : ""} It would take a new report to put it back.`
-    : `${far ? `“${RUNG.find(r => r[1] == far)[0]}” is the furthest any report has gone. ` : ""}${OURS} ${OLD ? "was" : "is"} ${c}%. It blends every report, and counts newer ones and reporters with better records for more.`;
+  const text = out ? `The newest report rules it out, so it isn’t on the ladder.${c > 2 ? ` ${OURS} ${LATE ? "was" : "is"} still ${c}%, because it blends in what came before.` : ""} It would take a new report to put it back.`
+    : `${far ? `“${RUNG.find(r => r[1] == far)[0]}” is the furthest any report has gone. ` : ""}${OURS} ${LATE ? "was" : "is"} ${c}%. It blends every report, and counts newer ones and reporters with better records for more.`;
   return `<section class="s w"><p class="g sm" style="margin-bottom:36px">${pic(p) ? credit(p.id) : ""}</p><h2>How far has it got?</h2><p class="lead" style="margin-top:12px">${text}</p><ul class="steps">${RUNG.map(([n, v]) => `<li class="${v == far ? "now" : v < far ? "p" : ""}"${v == far ? ' aria-current="step"' : ""}><b>${n}</b><span class="num">${v}%</span></li>`).join("")}</ul></section>`;
 };
 
@@ -314,7 +322,7 @@ const V = dict(Object.entries({
     return `${LEAD.length ? `<div class="hero"><div class="w in" id="hero">${heroIn()}</div></div>` : page("It’s quiet out there", `<p class="lead" style="margin:18px 0 48px">No live rumours today. ${WINLINE}</p>`)}
 ${clubBox()}
 <div class="w over">${cards.map(p => `<a class="card" href="${H("player", p.id)}">${photo(p)}<div><span class="g sm">${esc(byline(p.reports[0]))}, ${when(last(p))}</span><h3>${esc(p.n)}: ${chance(main(p))}% to ${esc(joins(p))}${gone(p)}</h3><p class="g sm">${esc(tidy(p.reports[0][2]))}</p></div></a>`).join("")}<div class="lst"><div class="hdr" style="margin:0"><h3 style="font-size:22px">Latest news</h3><a class="sm" href="#/news">All news</a></div><ul>${nw.map(n => `<li><span class="g sm">${esc(n.o)}, ${when(n.d)}</span>${link(n.u, esc(tidy(n.t)))}</li>`).join("")}</ul></div></div>
-${PL.length ? `<section class="s w"><div class="hdr"><h2>Newest rumours</h2><span class="g sm upd">${UPDATED}</span><a href="#/rumours">All ${PL.length}</a></div>${rhead}<ul>${newest.slice(0, 6).map(p => row(p)).join("")}</ul></section>` : ""}
+${PL.length ? `<section class="s w"><div class="hdr"><h2>Newest rumours</h2><span class="g sm upd ago">${UPDATED}</span><a href="#/rumours">All ${PL.length}</a></div>${rhead}<ul>${newest.slice(0, 6).map(p => row(p)).join("")}</ul></section>` : ""}
 ${busiest()}
 <div class="play" id="play">${play()}</div>
 <section class="s w"><div class="hdr"><h2>Did it really happen?</h2><a href="#/quiz">Take the quiz</a></div><p class="lead">Real reports from past windows, and some of them never came true. See if you can tell which.</p><p style="margin-top:20px"><a class="btn" href="#/quiz">${me.best != null ? `Beat your ${best()}` : "Start"}</a></p></section>
@@ -329,7 +337,7 @@ ${CLUBS.length ? `<section class="s w"><div class="hdr"><h2>Pick a club</h2><a h
     return storyHTML({ pic: picture(id, s.n, !!PH[id], false), q: s.q, d: s.d, kick: `How it happened: ${s.n}`, back: `<a class="back" href="#/stories">All stories</a>`, first: { a: `${s.n}, ${s.f} to ${s.t}`, b: `Signed on ${day(s.day, { month: "long", year: "numeric" })}` }, steps: toldSteps(s) })
       + `<section class="s w"><p class="g sm" style="margin-bottom:36px">${credit(id)}</p><h2>Every report we logged</h2><p class="lead g" style="margin:12px 0 24px">Oldest first. The percentage is where each one sits on our scale.</p><ul class="rs">${s.h.map(r => rep(r)).join("")}</ul></section>${nextUp(H("story", id))}`;
   },
-  rumours: () => page("Rumours", `<p class="g" style="margin-top:14px">${UPDATED}</p><div class="tools"><select class="chip" id="fc" aria-label="Club"><option value="">Every club</option>${clubNames.map(c => `<option${F.club == c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>${[["all", "All"], ["live", "Active"], ["off", "Ruled out"]].map(x => `<button class="chip" data-show="${x[0]}" aria-pressed="${F.show == x[0]}">${x[1]}</button>`).join("")}<select class="chip" id="fs" aria-label="Sort"><option value="new">Newest</option><option value="top"${F.sort == "top" ? " selected" : ""}>Most likely</option><option value="az"${F.sort == "az" ? " selected" : ""}>A to Z</option></select></div>${rhead}<ul id="rows">${rows().map(p => row(p)).join("") || `<li style="padding:30px 0">${PL.length ? "Nothing matches. Try another club or “All”." : `No live rumours today. ${WINLINE}`}</li>`}</ul>`),
+  rumours: () => page("Rumours", `<p class="g ago" style="margin-top:14px">${UPDATED}</p><div class="tools"><select class="chip" id="fc" aria-label="Club"><option value="">Every club</option>${clubNames.map(c => `<option${F.club == c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>${[["all", "All"], ["live", "Active"], ["off", "Ruled out"]].map(x => `<button class="chip" data-show="${x[0]}" aria-pressed="${F.show == x[0]}">${x[1]}</button>`).join("")}<select class="chip" id="fs" aria-label="Sort"><option value="new">Newest</option><option value="top"${F.sort == "top" ? " selected" : ""}>Most likely</option><option value="az"${F.sort == "az" ? " selected" : ""}>A to Z</option></select></div>${rhead}<ul id="rows">${rows().map(p => row(p)).join("") || `<li style="padding:30px 0">${PL.length ? "Nothing matches. Try another club or “All”." : `No live rumours today. ${WINLINE}`}</li>`}</ul>`),
   clubs: () => page("Clubs", CLUBS.length ? `<div class="clubs" style="margin-top:32px">${CLUBS.map(clubA).join("")}</div>` : `<p class="lead" style="margin-top:18px">No club has a live rumour today. ${WINLINE}</p>`),
   club(n) {
     n = clubNow(n);
@@ -369,7 +377,8 @@ function draw(top) {
   let [, k = "", a = ""] = location.hash.split("/");
   try { a = decodeURIComponent(a); } catch { a = ""; }
   const known = V[k] ? k : "", nl = $("nav").scrollLeft;
-  $("#m").innerHTML = (OLD ? `<p class="w old">These numbers are ${hoursOrDays(AGE)} old. Our updates ${AGE < 48 ? "are running late" : "have stopped for now"}, so check the news before you trust them.</p>` : "") + (unsaved.size ? `<p class="w old">This browser won’t let us save anything, so your club, calls or quiz score may be gone when you leave.</p>` : "") + V[known](a);
+  setAge(); $$("#ft .ago").forEach(x => x.textContent = UPDATED);
+  $("#m").innerHTML = (LATE ? `<p class="w old late">${LATE}</p>` : "") + (unsaved.size ? `<p class="w old">This browser won’t let us save anything, so your club, calls or quiz score may be gone when you leave.</p>` : "") + V[known](a);
   const on = { club: "clubs", player: LEAD.includes(byId[a]) ? "stories" : "rumours", reporter: "trust", story: "stories" }[known] ?? known;
   $("nav").innerHTML = NAV.map(n => `<a href="#/${n[0]}"${n[0] == on ? ' aria-current="page"' : ""}>${n[1]}</a>`).join("");
   $("nav").scrollLeft = nl;
@@ -379,9 +388,12 @@ function draw(top) {
 }
 const redraw = () => { const y = scrollY; draw(); scrollTo(0, y); sync(); };
 addEventListener("hashchange", () => { if ($("#dlg").open) $("#dlg").close(); draw(true); });
-// A tab opened again an hour later would show old numbers as new, so it loads again. Not offline, and not in the middle of a quiz.
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && Date.now() - NOW > 36e5 && navigator.onLine && !(Q?.a.length && Q.i < Q.L.length)) { keepPlace(); location.reload(); }
+  if (document.hidden) return;
+  const was = !!LATE;
+  setAge();
+  if (was != !!LATE) redraw();
+  $$(".ago").forEach(x => x.textContent = UPDATED); $$(".late").forEach(x => x.textContent = LATE);
 });
 // Back returns to where the reader was: each history entry remembers its own scroll position.
 history.scrollRestoration = "manual";
@@ -434,6 +446,6 @@ document.addEventListener("click", e => {
   else if (d.nk) { nk = +d.nk; redraw(); focus(`[data-nk="${nk}"]`); }
 });
 
-$("#ft").innerHTML = `${UPDATED ? `<p>${UPDATED}.</p>` : ""}<p>Chances come from the reports themselves. Interest counts as 15%, talks 35%, close 60%, agreed 80%, ruled out 2%. We blend every report on a move, and count newer ones and reporters with better records for more.</p><details><summary>Photo credits</summary><p>Photos from Wikimedia Commons, cropped: ${Object.values(PH).map(c => `${esc(c[0])}, ${esc(c[1])} (<a href="https://creativecommons.org/${LICENCE[c[2]]}/">${c[2]}</a>)`).join("; ")}.</p></details>`;
+$("#ft").innerHTML = `${UPDATED ? `<p class="ago">${UPDATED}</p>` : ""}<p>Chances come from the reports themselves. Interest counts as 15%, talks 35%, close 60%, agreed 80%, ruled out 2%. We blend every report on a move, and count newer ones and reporters with better records for more.</p><details><summary>Photo credits</summary><p>Photos from Wikimedia Commons, cropped: ${Object.values(PH).map(c => `${esc(c[0])}, ${esc(c[1])} (<a href="https://creativecommons.org/${LICENCE[c[2]]}/">${c[2]}</a>)`).join("; ")}.</p></details>`;
 hi = leadFor();
 draw(true);
