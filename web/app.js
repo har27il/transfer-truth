@@ -20,7 +20,6 @@ const low1 = s => s ? s[0].toLowerCase() + s.slice(1) : "";
 const day = (d, o = {}) => d ? new Date(d.slice(0, 10) + "T12:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC", ...o }) : "";
 const ageDays = d => Math.round((Date.parse(TODAY) - Date.parse(d.slice(0, 10))) / 864e5);
 const when = d => { if (!d) return "date unknown"; const n = ageDays(d); return n <= 0 ? "today" : n == 1 ? "yesterday" : n < 7 ? n + " days ago" : day(d); };
-const UPDATED = DATA.updated ? `Updated ${day(DATA.updated, { month: "long", year: "numeric" })}` : "";
 // Window dates come with the data, so the wording changes by itself on opening and closing day.
 const WINLINE = (() => {
   const long = d => day(d, { month: "long" });
@@ -30,9 +29,14 @@ const WINLINE = (() => {
   }
   return "";
 })();
-// The same limits as the old feed (build_feed.stale_after): an outage must never pass old rumours off as live.
+// `updated` is the last healthy update, so a run that half-failed does not make old rumours look new.
 const AGE = DATA.updated ? (NOW - Date.parse(DATA.updated)) / 36e5 : 0;
-const OLD = AGE > (!DATA.windows || DATA.windows.some(w => NOW >= Date.parse(w[1]) && NOW < Date.parse(w[2])) ? 48 : 120);
+const hoursOrDays = h => h < 48 ? pl(Math.floor(h), "hour") : pl(Math.floor(h / 24), "day");
+// Date and time are joined here, not by the browser: browsers differ on "28 December at" and "28 December,".
+const clock = d => `${d.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZoneName: "short" })}`;
+const UPDATED = DATA.updated ? `Updated ${AGE < 1 ? "less than an hour" : hoursOrDays(AGE)} ago (${clock(new Date(DATA.updated))})` : "";
+// Updates come three times a day in a window and twice a week outside one: past these limits, one is late.
+const OLD = AGE > (!DATA.windows || DATA.windows.some(w => NOW >= Date.parse(w[1]) && NOW < Date.parse(w[2])) ? 24 : 120);
 const OURS = OLD ? `Our number on ${day(DATA.updated)}` : "Our number today";
 // Straight quotes to curly, and off with the "Papers:" and "- Monday's gossip" labels: the byline says that.
 const tidy = t => {
@@ -364,7 +368,7 @@ function draw(top) {
   let [, k = "", a = ""] = location.hash.split("/");
   try { a = decodeURIComponent(a); } catch { a = ""; }
   const known = V[k] ? k : "", nl = $("nav").scrollLeft;
-  $("#m").innerHTML = (OLD ? `<p class="w old">These numbers are ${pl(Math.floor(AGE / 24), "day")} old. Our updates have stopped for now, so check the news before you trust them.</p>` : "") + (unsaved.size ? `<p class="w old">This browser won’t let us save anything, so your club, calls or quiz score may be gone when you leave.</p>` : "") + V[known](a);
+  $("#m").innerHTML = (OLD ? `<p class="w old">These numbers are ${hoursOrDays(AGE)} old. Our updates ${AGE < 48 ? "are running late" : "have stopped for now"}, so check the news before you trust them.</p>` : "") + (unsaved.size ? `<p class="w old">This browser won’t let us save anything, so your club, calls or quiz score may be gone when you leave.</p>` : "") + V[known](a);
   const on = { club: "clubs", player: LEAD.includes(byId[a]) ? "stories" : "rumours", reporter: "trust", story: "stories" }[known] ?? known;
   $("nav").innerHTML = NAV.map(n => `<a href="#/${n[0]}"${n[0] == on ? ' aria-current="page"' : ""}>${n[1]}</a>`).join("");
   $("nav").scrollLeft = nl;
@@ -425,6 +429,6 @@ document.addEventListener("click", e => {
   else if (d.nk) { nk = +d.nk; redraw(); focus(`[data-nk="${nk}"]`); }
 });
 
-$("#ft").innerHTML = `<p>Chances come from the reports themselves. Interest counts as 15%, talks 35%, close 60%, agreed 80%, ruled out 2%. We blend every report on a move, and count newer ones and reporters with better records for more.</p><details><summary>Photo credits</summary><p>Photos from Wikimedia Commons, cropped: ${Object.values(PH).map(c => `${esc(c[0])}, ${esc(c[1])} (<a href="https://creativecommons.org/${LICENCE[c[2]]}/">${c[2]}</a>)`).join("; ")}.</p></details>`;
+$("#ft").innerHTML = `${UPDATED ? `<p>${UPDATED}.</p>` : ""}<p>Chances come from the reports themselves. Interest counts as 15%, talks 35%, close 60%, agreed 80%, ruled out 2%. We blend every report on a move, and count newer ones and reporters with better records for more.</p><details><summary>Photo credits</summary><p>Photos from Wikimedia Commons, cropped: ${Object.values(PH).map(c => `${esc(c[0])}, ${esc(c[1])} (<a href="https://creativecommons.org/${LICENCE[c[2]]}/">${c[2]}</a>)`).join("; ")}.</p></details>`;
 hi = leadFor();
 draw(true);

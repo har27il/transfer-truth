@@ -1,6 +1,7 @@
 """The new design in web/. The daily update runs these before it publishes, so they use fixed data,
 never today's. app.js runs in node on a stand-in page that only records what would be drawn."""
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -41,16 +42,17 @@ else {
   out.answers = vm.runInContext("deal(); Q = { L: QALL, i: 0, a: [] }; QALL.map((q, i) => { Q.i = i; Q.a[i] = true; return quiz(); }).join('')", ctx);
   el("#q").value = "e"; out.search = vm.runInContext("res(), $('#res').innerHTML", ctx);
   if (saved.act) out.act = vm.runInContext(saved.act, ctx);
+  out.foot = el("#ft").innerHTML;
   out.stage = vm.runInContext("Object.fromEntries(Object.entries(STAGE).map(([k,v])=>[k,v[1]]))", ctx);
 }
 console.log(JSON.stringify(out));
 """
 
 
-def draw(data, routes=None, saved=None, now="2026-12-28T18:00:00Z"):
+def draw(data, routes=None, saved=None, now="2026-12-28T18:00:00Z", tz="UTC"):
     script = data if data is None or isinstance(data, str) else build_data.script(data)
     r = subprocess.run(["node", "-e", RUN], input=json.dumps([str(WEB), script, routes, saved or {}, now]), capture_output=True,
-                       text=True, encoding="utf-8")
+                       text=True, encoding="utf-8", env={**os.environ, "TZ": tz})
     assert r.returncode == 0, r.stderr[-1500:]
     return json.loads(r.stdout)
 
@@ -223,7 +225,7 @@ def test_a_call_is_saved_with_the_day_of_the_report_it_was_made_on():
 
 @needs_node
 def test_every_page_warns_when_the_browser_will_not_save():
-    warned = lambda saved: ["won’t let us save" in h for k, h in draw(sample(), None, saved).items() if k not in ("stage", "search", "answers", "act")]
+    warned = lambda saved: ["won’t let us save" in h for k, h in draw(sample(), None, saved).items() if k not in OUTSIDE_PAGES]
     assert len(warned({"full": True})) > 10 and all(warned({"full": True})) and not any(warned({}))
     act = "setCall('ann-example|Arsenal', 'y'); setCall('ann-example|Chelsea', 'n'); Object.keys(my).length + yours(byId['bob-example'])"
     older = json.dumps({"cy-example|Hull": "y2026-12-01"})             # saved before the browser filled up
@@ -322,13 +324,36 @@ def test_new_reports_are_the_ones_this_reader_has_not_had():
     assert "Nothing new since" in draw(data, saved={"tt-me": json.dumps({"had": had + ["nico-paz|https://example.com/nico-paz/1"]})})[""]
 
 
+OUTSIDE_PAGES = ("stage", "search", "answers", "act", "foot")
+
+
 @needs_node
-@pytest.mark.parametrize("now, stale", [("2026-12-31T17:00:00Z", False), ("2027-01-02T18:00:00Z", True)])
-def test_every_page_says_when_the_updates_have_stopped(now, stale):
-    """Same limits as the old feed: 48 hours in a window, 120 outside one."""
-    pages = {k: v for k, v in draw(sample(), now=now).items() if k not in ("stage", "search", "answers")}
-    assert len(pages) > 10 and all(("Our updates have stopped" in h) == stale for h in pages.values())
-    assert ("Our number on 28 Dec" if stale else "Our number today") in pages["player/ann-example"]
+@pytest.mark.parametrize("updated, now, warning", [
+    ("2026-12-28T17:00:00+00:00", "2026-12-31T17:00:00Z", ""),                                   # no window: twice a week is normal
+    ("2026-12-28T17:00:00+00:00", "2027-01-02T18:00:00Z", "5 days old. Our updates have stopped"),
+    ("2027-01-10T17:00:00+00:00", "2027-01-11T16:30:00Z", ""),
+    ("2027-01-10T17:00:00+00:00", "2027-01-11T18:30:00Z", "25 hours old. Our updates are running late"),
+    ("2027-01-10T17:00:00+00:00", "2027-01-12T17:30:00Z", "2 days old. Our updates have stopped")])
+def test_every_page_says_when_the_updates_are_late(updated, now, warning):
+    """24 hours in a window, 120 outside one."""
+    drawn = draw({**sample(), "updated": updated}, now=now)
+    pages = {k: v for k, v in drawn.items() if k not in OUTSIDE_PAGES}
+    assert len(pages) > 10 and all(h.startswith('<p class="w old">These numbers') == bool(warning) and warning in h for h in pages.values())
+    assert (f"Our number on {int(updated[8:10])} " if warning else "Our number today") in pages["player/ann-example"]
+
+
+@needs_node
+@pytest.mark.parametrize("now, tz, line", [
+    ("2026-12-28T17:20:00Z", "UTC", "Updated less than an hour ago (28 December, 17:00"),
+    ("2026-12-28T18:00:00Z", "UTC", "Updated 1 hour ago (28 December, 17:00"),
+    ("2026-12-29T10:59:00Z", "Asia/Kolkata", "Updated 17 hours ago (28 December, 22:30"),    # the reader's own clock
+    ("2026-12-31T17:00:00Z", "UTC", "Updated 3 days ago (28 December, 17:00"),
+    ("2026-12-28T16:50:00Z", "UTC", "Updated less than an hour ago (28 December, 17:00")])         # a reader's clock that runs slow
+def test_the_reader_can_see_when_the_site_was_last_updated(now, tz, line):
+    drawn = draw(sample(), now=now, tz=tz)
+    for where in ("foot", "", "rumours"):                                                  # the foot is on every page
+        assert re.search(re.escape(line) + r" [A-Z][\w+:]*\)", drawn[where]), where        # any name for the time zone will do
+    assert "Updated" not in draw({**sample(), "updated": None}, [""])["foot"]
 
 
 @needs_node
