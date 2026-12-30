@@ -221,3 +221,18 @@ One entry per task: date, commit, what changed, how it was verified.
 - **Known limit:** pages sit behind `#/` links, so search engines see one page, not one per player.
 - **Verified:** `pytest -q`; `checks/site.py`. The live header can only be checked after the merge.
 - **To undo:** put the header line back; search engines may take a while to drop the site.
+
+- **Merged:** PR #16, squashed as e730000, 2026-12-30, on Harshil's word for that PR only.
+- **Checked on the real address:** no `noindex`, the 5 other security headers on every path tried, all 93 files match
+  GitHub, 65 pages in Chrome at 2 sizes, files outside `web/` give 404; the portfolio still loads.
+
+## 2026-12-30: forward the old GitHub address (branch feat/forward-old-address)
+
+- **Changed:** `docs/CNAME` names `transfer-truth.har27il.com`, so GitHub Pages should send every old link there.
+- **Why this way:** a permanent forward (301), page for page, with no change to the daily update, which only rewrites
+  `docs/index.html` and `docs/feed.html`. The old pages are still built, but nobody should see them.
+- **No test on purpose:** the suite gates the daily update, and removing the domain in GitHub's settings deletes this
+  file; a test would then stop the updates.
+- **Verified:** `pytest -q`; the rebuild and commit steps run in a throwaway copy leave the file alone. The forward itself
+  can only be checked after the merge.
+- **To undo:** revert the commit. Browsers may remember the forward for a while.

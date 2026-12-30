@@ -11,7 +11,7 @@ happens. Learning side project.
                                                     ├─> score.py (Brier + shrinkage)
   Wikipedia ──> outcome detect ──> deals.csv ──────┘        │
                   (verified=auto, human-promoted)           v
-                                              docs/index.html  (GitHub Pages)
+                                              docs/index.html  (old design)
 ```
 
 - **`ingest/`** — Phase 3 ingestion: RSS sources -> extract (engine) -> dedup -> cluster by player -> SQLite (`sources.py`, `store.py`, `cluster.py`, `pipeline.py`). `bridge.py` turns new clusters into proposed `deals.csv` rows (`unknown`/`auto`) for the outcome workflow to resolve. `meter.py` computes each deal's live probability (reliability-weighted, recency-decayed, corroboration-boosted) -> `docs/feed.html`.
@@ -20,7 +20,7 @@ happens. Learning side project.
 - **`ground_truth.py`** — single trusted-outcome gate: auto-resolved rows (`verified=auto`) are *proposed* and don't score until a human promotes them to `verified=YES`.
 - **`scoring/score.py`** — Journalist Truth Score (Brier vs real outcomes, sample-size shrinkage; early scoops shown, not scored).
 - **`ml/deal_predictor.py`** — numpy logistic-regression experiment (honest scaffold, not trusted yet). Dormant: not in the cron/feed/scoring. It self-benchmarks against the live `meter.py` heuristic and prints a 3-condition **promotion gate** (≥~150 deals + beats meter on out-of-sample Brier + calibrated) that must pass before it could ever go live.
-- **`site/build_leaderboard.py`** — renders `docs/index.html` (served by GitHub Pages from `/docs`).
+- **`site/build_leaderboard.py`** — renders `docs/index.html` (the old design; `docs/CNAME` makes GitHub Pages forward its address to https://transfer-truth.har27il.com).
 
 ## Run it
 
