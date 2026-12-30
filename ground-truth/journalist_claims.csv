@@ -1026,3 +1026,5 @@ claim_id,deal_id,source_name,platform,claim_date,stage,source_url,raw_quote,veri
 1105,521,BBC Sport,rss,2026-12-28,rumour_link,https://www.bbc.co.uk/sport/football/articles/cmq88kj9pgk3o?at_medium=RSS&at_campaign=rss,Liverpool & Chelsea eye Carreras - Tuesday's gossip,auto
 1106,522,BBC Sport,rss,2026-12-29,rumour_link,https://www.bbc.co.uk/sport/football/articles/c8r44225gzzro?at_medium=RSS&at_campaign=rss,'Hibs eye Tottenham centre-back Dorrington' - gossip,auto
 1107,523,BBC Sport,rss,2026-12-29,interest,https://www.bbc.co.uk/sport/football/articles/cw800ygnnkzlo?at_medium=RSS&at_campaign=rss,Chelsea open to selling Fofana - Wednesday's gossip,auto
+1108,504,The Guardian,rss,2026-12-30,interest,https://www.theguardian.com/football/2026/dec/30/transfer-targets-january-window-europe,Europe’s wanted men: 10 transfer targets to keep an eye on in the January window,auto
+1109,524,BBC Sport,rss,2026-12-30,interest,https://www.bbc.co.uk/sport/football/articles/c3n00j4wlq51o?at_medium=RSS&at_campaign=rss,Rangers set to offer Raskin new deal - Gossip,auto
