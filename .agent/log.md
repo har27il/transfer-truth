@@ -206,3 +206,18 @@ One entry per task: date, commit, what changed, how it was verified.
 - **Decision (Harshil):** connect it before the three green daily updates, because there is no audience yet. `noindex`
   stays, and GitHub Pages stays up, until those updates are green.
 - **Verified:** `pytest -q`. The address itself can only be checked after the merge.
+
+- **Merged:** PR #15, squashed as 3571c47, 2026-12-29, on Harshil's word for that PR only.
+- **Checked on the real address:** valid certificate, http goes to https, the 6 security headers, old `feed.html` links,
+  files outside `web/` give 404, every page in Chrome at 4 screen sizes; the portfolio still loads.
+
+## 2026-12-30: open the site to search engines (branch feat/open-to-search)
+
+- **Changed:** `X-Robots-Tag: noindex` is gone from `web/_headers`. GitHub Pages is untouched.
+- **Why now (Harshil):** the four scheduled updates of 29 Dec (52418503482, 52547060369, 52589580033, 52625327892) were green,
+  left the pages alone, wrote every new field, and the live `data.js` equals the one on main. All four came on one day;
+  in 52589580033 the AI service timed out on 3 headlines (released for retry) and 8 of 13 outcome lookups.
+- **Checked:** Cloudflare's own `robots.txt` on the address is comments only and blocks nobody.
+- **Known limit:** pages sit behind `#/` links, so search engines see one page, not one per player.
+- **Verified:** `pytest -q`; `checks/site.py`. The live header can only be checked after the merge.
+- **To undo:** put the header line back; search engines may take a while to drop the site.
