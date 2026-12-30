@@ -245,8 +245,10 @@ One entry per task: date, commit, what changed, how it was verified.
 
 - **Changed:** the foot of every page, the home page and the rumours page say "Updated N hours ago" with the exact time
   on the reader's own clock. Phones show it on the home page too (it was hidden there).
-- **Late warning:** in a window it now comes after 24 hours, not 48 ("running late", then "stopped" from 48). Outside
+- **Late warning:** in a window it now comes after 30 hours, not 48 ("running late", then "stopped" from 48). Why 30: of
+  218 gaps between scheduled updates in summer 2026, two healthy ones reached 24.4 hours and the three outages 38 to 80. Outside
   one it stays at 120, because updates are then twice a week. The frozen old feed keeps its own limits.
+- **Tabs left open:** one opened again an hour later loads again, or it would call old numbers new. Never offline or mid-quiz.
 - **Trap avoided:** browsers and Node versions word a joined date and time differently, and the tests gate the daily
   update, so the page joins the two itself and the test accepts any time zone name.
 - **Verified:** `pytest -q`; each new line removed in a copy makes a new test fail; Chrome, 9 pages at 5 widths, on time and late.

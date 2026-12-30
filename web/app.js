@@ -36,8 +36,9 @@ const hoursOrDays = h => h < 48 ? pl(Math.floor(h), "hour") : pl(Math.floor(h / 
 const clock = d => `${d.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZoneName: "short" })}`;
 const UPDATED = DATA.updated ? `Updated ${AGE < 1 ? "less than an hour" : hoursOrDays(AGE)} ago (${clock(new Date(DATA.updated))})` : "";
 // Updates come three times a day in a window and twice a week outside one: past these limits, one is late.
-const OLD = AGE > (!DATA.windows || DATA.windows.some(w => NOW >= Date.parse(w[1]) && NOW < Date.parse(w[2])) ? 24 : 120);
-const OURS = OLD ? `Our number on ${day(DATA.updated)}` : "Our number today";
+// 30, not 24: over summer 2026 two healthy gaps passed 24 hours, and every real outage passed 30.
+const OLD = AGE > (!DATA.windows || DATA.windows.some(w => NOW >= Date.parse(w[1]) && NOW < Date.parse(w[2])) ? 30 : 120);
+const OURS = OLD ? `Our number on ${new Date(DATA.updated).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : "Our number today";
 // Straight quotes to curly, and off with the "Papers:" and "- Monday's gossip" labels: the byline says that.
 const tidy = t => {
   t = String(t ?? "").replace(/\s+/g, " ").replace(/^Papers: /, "").replace(/ - (?:\w+(?:['’]s)? )?gossip$/i, "");
@@ -378,6 +379,10 @@ function draw(top) {
 }
 const redraw = () => { const y = scrollY; draw(); scrollTo(0, y); sync(); };
 addEventListener("hashchange", () => { if ($("#dlg").open) $("#dlg").close(); draw(true); });
+// A tab opened again an hour later would show old numbers as new, so it loads again. Not offline, and not in the middle of a quiz.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && Date.now() - NOW > 36e5 && navigator.onLine && !(Q?.a.length && Q.i < Q.L.length)) { keepPlace(); location.reload(); }
+});
 // Back returns to where the reader was: each history entry remembers its own scroll position.
 history.scrollRestoration = "manual";
 let timer;

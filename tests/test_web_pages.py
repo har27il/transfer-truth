@@ -26,9 +26,10 @@ const out = {}, els = {}, on = {}, store = { ...saved };
 const el = s => els[s] ??= { innerHTML: "", dataset: {}, style: {}, scrollLeft: 0, clientWidth: 0, textContent: "", value: "",
   classList: { toggle() {}, contains: () => true, remove() {} }, addEventListener() {}, getBoundingClientRect: () => ({ top: 0, bottom: 0, height: 0 }),
   get lastElementChild() { return { matches: () => false }; } };
-const ctx = vm.createContext({ console, URL, process, location: { hash: "" }, innerWidth: 1000, innerHeight: 800, scrollY: 0, scrollTo() {},
+const doc = {}, tab = { reloads: 0 };
+const ctx = vm.createContext({ console, URL, process, doc, tab, navigator: { onLine: true }, location: { hash: "", reload: () => tab.reloads++ }, innerWidth: 1000, innerHeight: 800, scrollY: 0, scrollTo() {},
   history: {}, setTimeout() {}, clearTimeout() {}, addEventListener: (k, f) => on[k] = f, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { if (saved.full === true || saved.full === k) throw new Error("full"); store[k] = v; } },
-  document: { querySelector: s => s == "nav [aria-current]" ? null : el(s), querySelectorAll: () => [], addEventListener() {} } });
+  document: { querySelector: s => s == "nav [aria-current]" ? null : el(s), querySelectorAll: () => [], hidden: false, addEventListener: (k, f) => doc[k] = f } });
 vm.runInContext(`Date.now = () => ${Date.parse(now)}`, ctx);
 const run = f => vm.runInContext(fs.readFileSync(web + "/" + f, "utf8"), ctx, { filename: f });
 const gone = data != null && data.startsWith("without ") ? data.slice(8) : data == null ? "data.js" : "";
@@ -331,11 +332,11 @@ OUTSIDE_PAGES = ("stage", "search", "answers", "act", "foot")
 @pytest.mark.parametrize("updated, now, warning", [
     ("2026-12-28T17:00:00+00:00", "2026-12-31T17:00:00Z", ""),                                   # no window: twice a week is normal
     ("2026-12-28T17:00:00+00:00", "2027-01-02T18:00:00Z", "5 days old. Our updates have stopped"),
-    ("2027-01-10T17:00:00+00:00", "2027-01-11T16:30:00Z", ""),
-    ("2027-01-10T17:00:00+00:00", "2027-01-11T18:30:00Z", "25 hours old. Our updates are running late"),
+    ("2027-01-10T17:00:00+00:00", "2027-01-11T22:30:00Z", ""),                                   # a slow day, not an outage
+    ("2027-01-10T17:00:00+00:00", "2027-01-11T23:30:00Z", "30 hours old. Our updates are running late"),
     ("2027-01-10T17:00:00+00:00", "2027-01-12T17:30:00Z", "2 days old. Our updates have stopped")])
 def test_every_page_says_when_the_updates_are_late(updated, now, warning):
-    """24 hours in a window, 120 outside one."""
+    """30 hours in a window, 120 outside one."""
     drawn = draw({**sample(), "updated": updated}, now=now)
     pages = {k: v for k, v in drawn.items() if k not in OUTSIDE_PAGES}
     assert len(pages) > 10 and all(h.startswith('<p class="w old">These numbers') == bool(warning) and warning in h for h in pages.values())
@@ -354,6 +355,20 @@ def test_the_reader_can_see_when_the_site_was_last_updated(now, tz, line):
     for where in ("foot", "", "rumours"):                                                  # the foot is on every page
         assert re.search(re.escape(line) + r" [A-Z][\w+:]*\)", drawn[where]), where        # any name for the time zone will do
     assert "Updated" not in draw({**sample(), "updated": None}, [""])["foot"]
+
+
+@needs_node
+def test_a_tab_opened_again_later_loads_the_newest_numbers():
+    act = """const back = (min, o = {}) => { tab.reloads = 0; Date.now = () => NOW + min * 6e4; document.hidden = !!o.hidden; navigator.onLine = !o.offline; Q = o.quiz || null; doc.visibilitychange(); return tab.reloads; };
+      const L = [1, 2]; [back(59), back(61), back(61, { hidden: true }), back(61, { offline: true }), back(61, { quiz: { L, i: 1, a: [true] } }), back(61, { quiz: { L, i: 0, a: [] } }), back(61, { quiz: { L, i: 2, a: [true, true] } })].join()"""
+    assert draw(sample(), [""], {"act": act})["act"] == "0,1,0,0,0,1,1"
+
+
+@needs_node
+def test_a_late_number_carries_the_same_date_as_the_foot():
+    data = {**sample(), "updated": "2027-01-10T22:15:00+00:00"}
+    drawn = draw(data, now="2027-01-12T06:00:00Z", tz="Asia/Kolkata")
+    assert "(11 January, 03:45 " in drawn["foot"] and "Our number on 11 Jan" in drawn["player/ann-example"]
 
 
 @needs_node
