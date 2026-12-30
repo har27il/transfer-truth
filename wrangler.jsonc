@@ -4,8 +4,7 @@
   "name": "transfer-truth",
   "compatibility_date": "2026-12-28",
   "assets": { "directory": "./web" },
-  // The real address. Cloudflare adds its DNS record and certificate when this deploys. Until go-live,
-  // web/_headers keeps it out of search engines.
+  // The real address. Cloudflare adds its DNS record and certificate when this deploys.
   "routes": [{ "pattern": "transfer-truth.har27il.com", "custom_domain": true }],
   // No workers.dev address: it would be a second copy of the site.
   "workers_dev": false,
