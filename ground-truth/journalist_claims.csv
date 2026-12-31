@@ -1030,3 +1030,5 @@ claim_id,deal_id,source_name,platform,claim_date,stage,source_url,raw_quote,veri
 1109,524,BBC Sport,rss,2026-12-30,interest,https://www.bbc.co.uk/sport/football/articles/c3n00j4wlq51o?at_medium=RSS&at_campaign=rss,Rangers set to offer Raskin new deal - Gossip,auto
 1110,464,Ed Aarons,rss,2026-12-31,interest,https://www.theguardian.com/football/2026/dec/31/january-transfer-window-2027-what-every-premier-league-club-wants,January transfer window 2027: what every Premier League club wants,auto
 1111,525,BBC Sport,rss,2026-12-31,rumour_link,https://www.bbc.co.uk/sport/football/articles/cqy00xgp9l0zo?at_medium=RSS&at_campaign=rss,Hibs' Elding linked with Bologna - gossip,auto
+1112,510,The Guardian,rss,2026-12-31,official,https://www.theguardian.com/football/2026/dec/31/jj-gabriel-seals-real-madrid-move-manchester-united-fee-sell-on-clause,JJ Gabriel seals Real Madrid move as Manchester United get fee and sell-on clause,auto
+1113,526,BBC Sport,rss,2026-12-31,official,https://www.bbc.co.uk/sport/football/articles/cm4gg2qyxv12o?at_medium=RSS&at_campaign=rss,Jersey sign homegrown ex-Bournemouth striker Pitman,auto
