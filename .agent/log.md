@@ -236,3 +236,21 @@ One entry per task: date, commit, what changed, how it was verified.
 - **Verified:** `pytest -q`; the rebuild and commit steps run in a throwaway copy leave the file alone. The forward itself
   can only be checked after the merge.
 - **To undo:** revert the commit. Browsers may remember the forward for a while.
+
+- **Merged:** PR #17, squashed as fff9688, 2026-12-30, on Harshil's word for that PR only.
+- **Checked live:** the old home page, `index.html` and `feed.html` answer 301 and end on the new site; the portfolio loads.
+  Not yet shown: that the forward survives a real scheduled update.
+
+## 2026-12-30: show when the site was last updated (branch feat/show-update-time: 05667c5, 7120c4f and the next commit)
+
+- **Changed:** the foot of every page, the home page and the rumours page say "Updated N hours ago" with the exact time
+  on the reader's own clock. Phones show it on the home page too (it was hidden there).
+- **Late warning:** in a window it now comes after 30 hours, not 48 ("running late", then "stopped" from 48). Why 30: of
+  218 gaps between scheduled updates in summer 2026, two healthy ones reached 24.4 hours and the three outages 38 to 80. Outside
+  one it stays at 120, because updates are then twice a week. The frozen old feed keeps its own limits.
+- **Tabs left open:** the age is worked out again on every page and when the tab is opened again. Reloading the page instead
+  was tried in 7120c4f and dropped: it could lose unsaved calls, a quiz or filters. New rumours still need a reload.
+- **Trap avoided:** browsers and Node versions word a joined date and time differently, and the tests gate the daily
+  update, so the page joins the two itself and the test accepts any time zone name.
+- **Verified:** `pytest -q`; each new line removed in a copy makes a new test fail; Chrome, 9 pages at 5 widths, on time and late.
+- **To undo:** revert the commit.
