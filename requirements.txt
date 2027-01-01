@@ -4,6 +4,6 @@
 # Caps sit below the next major; the known-good set today is openai 2.x / numpy 2.x
 # / pytest 9.x / langsmith 0.x. Dependabot bumps inside these caps; change a cap in .github/dependabot.yml too.
 openai>=2.54.0,<3     # NVIDIA NIM extraction (outcome/source.py, engine/run.py)
-numpy>=2.5.5,<3      # ml/deal_predictor.py (imported by the test suite)
+numpy>=2.6.0,<3      # ml/deal_predictor.py (imported by the test suite)
 pytest>=9.2.0,<10    # test gate — runs before any auto-write so the bot never writes from broken code
-langsmith>=0.16.2,<1  # @traceable on the two NIM call sites (engine/run.py, outcome/source.py)
+langsmith>=0.18.3,<1  # @traceable on the two NIM call sites (engine/run.py, outcome/source.py)
