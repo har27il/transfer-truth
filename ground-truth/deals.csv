@@ -401,7 +401,7 @@ deal_id,player,from_club,to_club,window,outcome,fee_eur_actual,outcome_date,outc
 454,Max Dowman,Arsenal,Arsenal,2026-summer,collapsed,,2026-09-24,https://en.wikipedia.org/wiki/Max_Dowman,auto,"[auto] window closed; player stayed at Arsenal - move to Arsenal did not happen | On 23 July 2025, he made his first-team debut in a pre-season friendly against AC Milan aged 15 years old in Singapore."
 455,Morgan Gibbs-White,,Tottenham Hotspur,2026-summer,collapsed,,2026-09-21,https://en.wikipedia.org/wiki/Morgan_Gibbs-White,auto,"[auto] window closed; player stayed at  - move to Tottenham Hotspur did not happen | On 26 July, Gibbs-White signed a new three-year contract with Nottingham Forest."
 456,Antonio Conte,,Manchester United,2026-summer,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
-457,Jordan James,,Wolverhampton Wanderers,2026-summer,unknown,,,,auto,[auto] re-opened: the classifier no longer calls this a collapse on its own recorded evidence (joined Leicester City); the prior collapse rested on evidence that no longer supports it
+457,Jordan James,,Wolverhampton Wanderers,2026-summer,completed,,2027-01-01,https://en.wikipedia.org/wiki/Jordan_James,auto,"[auto] player joined Wolverhampton Wanderers - the rumoured destination | ""is a professional footballer who plays as a midfielder for EFL Championship club Wolverhampton Wanderers, on loan from Ligue 1 club Rennes"" — no date given for this loan; his previous loan was at Leicester City for 2025–26 (""On 1 September 2025, James joined EFL Championship club Leicester City on"
 458,Kylian Mbappe,,Liverpool,2026-summer,historical,,2026-09-27,https://www.bbc.co.uk/sport/football/articles/c68042y9l4kno?at_medium=RSS&at_campaign=rss,YES,Historical: talks with Liverpool in 2017; joined PSG. Currently at Real Madrid.
 459,Rodrigo Mora,Porto,Roma,2026-summer,completed,,2026-09-24,https://en.wikipedia.org/wiki/Rodrigo_Mora,auto,"[auto] player joined Roma - the rumoured destination | On 19 August, Mora joined Serie A club Roma on a five-year contract with a reported €120 million release clause."
 460,Cavan Sullivan,,Manchester City,2026-summer,collapsed,,2026-09-28,https://en.wikipedia.org/wiki/Cavan_Sullivan,auto,"[auto] window closed; player stayed at  - move to Manchester City did not happen | On August 9, he scored and earned an assist in a 3–1 win over Necaxa in the 2026 Leagues Cup."
@@ -445,7 +445,7 @@ deal_id,player,from_club,to_club,window,outcome,fee_eur_actual,outcome_date,outc
 505,Gianluigi Donnarumma,Manchester City,Inter Milan,2027-winter,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 506,Harvey Elliott,Liverpool,Leeds United,2027-winter,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 507,Jadon Sancho,,Getafe,2027-winter,unknown,,,,auto,[auto-ingested] 2 claim(s); to_club provisional
-508,Jarell Quansah,,Chelsea,2027-winter,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
+508,Jarell Quansah,,Manchester United,2027-winter,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 509,Jean-Philippe Mateta,Crystal Palace,,2027-winter,unknown,,,,auto,[auto-ingested] 1 claim(s); to_club provisional
 510,JJ Gabriel,Manchester United,Real Madrid,2027-winter,unknown,,,,auto,[auto-ingested] 4 claim(s); to_club provisional
 511,Lamine Camara,AS Monaco,Liverpool,2027-winter,unknown,,,,auto,[auto-ingested] 2 claim(s); to_club provisional
